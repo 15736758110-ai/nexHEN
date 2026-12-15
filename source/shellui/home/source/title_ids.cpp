@@ -19,6 +19,8 @@ along with this program; see the file COPYING. If not, see
 #include "json.h"
 
 #include "ipc.h"
+#include "log.h"
+#include "sdk_defs.h"
 #include "system.h"
 #include "system_includes.h"
 
@@ -31,7 +33,8 @@ along with this program; see the file COPYING. If not, see
 
 static struct title_label {
   uint32_t owner, start, widget, label, generation;
-  char title[32];
+  char title[32], full[32];
+  float full_width;
 } titles[64];
 
 static uint32_t title_generation;
@@ -99,12 +102,49 @@ static std::string title_text(const char *id) {
   return std::string(id) + "  v" + found->second;
 }
 
+static int title_font_size() {
+  static int size;
+
+  if (!size) {
+    OrbisKernelSwVersion sw{};
+
+    size = !sceKernelGetSystemSwVersion(&sw) && sw.version &&
+                   sw.version < 0x07000000
+               ? 13
+               : 19;
+  }
+
+  return size;
+}
+
 static float widget_float(MonoObject *widget, const char *name) {
   return Get_Property<float>(mono_object_get_class(widget), widget, name);
 }
 
+static void hide_other_title(MonoObject *owner) {
+  static bool logged;
+  MonoClass *widget = pui_class(pui_ui2, "Widget");
+  MonoObject *other =
+      widget
+          ? Invoke<MonoObject *>(pui_img, widget, owner, "FindWidgetByName",
+                                 mono_string_new(Root_Domain, "TitleIdLabel"))
+          : nullptr;
+
+  if (!other)
+    return;
+
+  Set_Property(mono_object_get_class(other), other, "Visible", false);
+
+  if (!logged) {
+    logged = true;
+    hen_log(INFO, "[TitleIDs] Hiding the title label another HEN added");
+  }
+}
+
 static void place_title(MonoObject *owner, MonoObject *start, MonoObject *panel,
                         MonoObject *label) {
+  hide_other_title(owner);
+
   const float width = widget_float(owner, "Width");
   const float text_w = widget_float(label, "Width");
   const float text_h = widget_float(label, "Height");
@@ -130,6 +170,8 @@ static void title_remove(struct title_label *entry) {
   release_handle(&entry->start);
   release_handle(&entry->owner);
   entry->title[0] = 0;
+  entry->full[0] = 0;
+  entry->full_width = 0.0f;
 }
 
 static void title_for_item(MonoObject *item) {
@@ -159,8 +201,8 @@ static void title_for_item(MonoObject *item) {
     return;
   }
 
-  const std::string label = title_text(raw);
-  const char *text = label.c_str();
+  const std::string full = title_text(raw);
+  const std::string id_only = raw;
 
   mono_free(raw);
 
@@ -177,6 +219,20 @@ static void title_for_item(MonoObject *item) {
   }
 
   if (slot) {
+    if (strcmp(slot->full, full.c_str())) {
+      snprintf(slot->full, sizeof(slot->full), "%s", full.c_str());
+      slot->full_width = 0.0f;
+    }
+
+    const bool narrow =
+        slot->full_width > 0.0f &&
+        slot->full_width + title_pad_x * 2.0f > widget_float(owner, "Width");
+    const std::string &label = narrow ? id_only : full;
+    const char *text = label.c_str();
+
+    if (slot->owner && !strcmp(slot->title, full.c_str()))
+      slot->full_width = widget_float(handle_target(slot->label), "Width");
+
     if (!slot->owner) {
       slot->owner = mono_gchandle_new(owner, 0);
 
@@ -186,8 +242,8 @@ static void title_for_item(MonoObject *item) {
       MonoObject *panel =
           create_panel("nexHEN.TitleIdBack", 0.0f, 0.0f, 0.0f, 0.0f,
                        16.0f / 255.0f, 16.0f / 255.0f, 16.0f / 255.0f, 0.8f);
-      MonoObject *widget =
-          create_info_label("nexHEN.TitleId", text, 0.0f, 0.0f, 19);
+      MonoObject *widget = create_info_label("nexHEN.TitleId", text, 0.0f, 0.0f,
+                                             title_font_size());
 
       if (panel)
         slot->widget = mono_gchandle_new(panel, 0);

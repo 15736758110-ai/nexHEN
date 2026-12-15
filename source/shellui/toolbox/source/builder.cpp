@@ -195,7 +195,7 @@ std::string print_settings_doc(XMLDocument &doc) {
 
 void append_footer(XMLDocument &doc, XMLElement *list) {
   static constexpr const char *hints[][2] = {
-      {"enter", "Enter"}, {"back", "Back"}, {"triangle", "Refresh"}};
+      {"enter", "确定"}, {"back", "返回"}, {"triangle", "刷新"}};
 
   XMLElement *footer = doc.NewElement("footer");
 

@@ -74,6 +74,19 @@ inline bool (*bootHelper_orig)(MonoString *uri, int opt,
 bool boot_helper_detour(MonoString *uri, int opt,
                         MonoString *titleIdForBootAction);
 
+inline bool (*bootHelperOld_orig)(MonoString *uri, int opt) = nullptr;
+
+bool boot_helper_old_detour(MonoString *uri, int opt);
+
+inline bool boot_available() { return bootHelper_orig || bootHelperOld_orig; }
+
+inline bool boot_uri(MonoString *uri, int opt, MonoString *title) {
+  if (bootHelper_orig)
+    return bootHelper_orig(uri, opt, title);
+
+  return bootHelperOld_orig && bootHelperOld_orig(uri, opt);
+}
+
 inline void (*PowerTerminate_orig)() = nullptr;
 
 void power_terminate_detour();

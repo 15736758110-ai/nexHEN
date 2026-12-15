@@ -323,34 +323,34 @@ static_assert(kOrderableCount == SHELLUI_OVERLAY_ROWS, "overlay order rows");
 constexpr OverlayItem overlay_items[kReadingCount] = {
     {SHELLUI_OPTION_FPS, "FPS", "id_overlay_fps_caption",
      "id_overlay_fps_value", "FPS", kPerformance},
-    {SHELLUI_OPTION_CPU_AVERAGE, "Usage", "id_overlay_average_caption",
-     "id_overlay_average_value", "CPU Usage", kPerformance},
-    {SHELLUI_OPTION_CPU_FREQ, "Freq", "id_overlay_freq_caption",
-     "id_overlay_freq_value", "CPU Frequency", kPerformance},
-    {SHELLUI_OPTION_THREADS, "Threads", "id_overlay_threads_caption",
-     "id_overlay_threads_value", "Thread Count", kPerformance},
+    {SHELLUI_OPTION_CPU_AVERAGE, "占用", "id_overlay_average_caption",
+     "id_overlay_average_value", "处理器占用", kPerformance},
+    {SHELLUI_OPTION_CPU_FREQ, "频率", "id_overlay_freq_caption",
+     "id_overlay_freq_value", "处理器频率", kPerformance},
+    {SHELLUI_OPTION_THREADS, "线程", "id_overlay_threads_caption",
+     "id_overlay_threads_value", "线程数", kPerformance},
     {SHELLUI_OPTION_CPU, "CPU", "id_overlay_cpu_caption",
-     "id_overlay_cpu_value", "CPU Temperature", kThermals},
+     "id_overlay_cpu_value", "处理器温度", kThermals},
     {SHELLUI_OPTION_SOC, "SOC", "id_overlay_soc_caption",
-     "id_overlay_soc_value", "SoC Temperature", kThermals},
-    {SHELLUI_OPTION_FAN, "Fan", "id_overlay_fan_caption",
-     "id_overlay_fan_value", "Fan Speed", kThermals},
+     "id_overlay_soc_value", "芯片温度", kThermals},
+    {SHELLUI_OPTION_FAN, "风扇", "id_overlay_fan_caption",
+     "id_overlay_fan_value", "风扇转速", kThermals},
     {SHELLUI_OPTION_RAM, "RAM", "id_overlay_ram_caption",
-     "id_overlay_ram_value", "RAM Usage", kMemory},
+     "id_overlay_ram_value", "内存占用", kMemory},
     {SHELLUI_OPTION_VRAM, "VRAM", "id_overlay_vram_caption",
-     "id_overlay_vram_value", "VRAM Usage", kMemory},
-    {SHELLUI_OPTION_RUNTIME, "Time", "id_overlay_runtime_caption",
-     "id_overlay_runtime_value", "Play Time", kSession},
+     "id_overlay_vram_value", "显存占用", kMemory},
+    {SHELLUI_OPTION_RUNTIME, "时长", "id_overlay_runtime_caption",
+     "id_overlay_runtime_value", "游玩时长", kSession},
     {SHELLUI_OPTION_IP, "IP", "id_overlay_ip_caption", "id_overlay_ip_value",
-     "IP Address", kSession},
-    {SHELLUI_OPTION_FRAME_TIME, "Frame", "id_overlay_frame_caption",
-     "id_overlay_frame_value", "Frame Time", kPerformance},
-    {SHELLUI_OPTION_FPS_MIN, "Low", "id_overlay_fps_min_caption",
-     "id_overlay_fps_min_value", "Lowest FPS", kPerformance},
-    {SHELLUI_OPTION_FPS_AVERAGE, "Avg", "id_overlay_fps_avg_caption",
-     "id_overlay_fps_avg_value", "Average FPS", kPerformance},
-    {SHELLUI_OPTION_UPTIME, "Uptime", "id_overlay_uptime_caption",
-     "id_overlay_uptime_value", "Console Uptime", kSession},
+     "IP 地址", kSession},
+    {SHELLUI_OPTION_FRAME_TIME, "帧时", "id_overlay_frame_caption",
+     "id_overlay_frame_value", "单帧耗时", kPerformance},
+    {SHELLUI_OPTION_FPS_MIN, "最低", "id_overlay_fps_min_caption",
+     "id_overlay_fps_min_value", "最低帧率", kPerformance},
+    {SHELLUI_OPTION_FPS_AVERAGE, "平均", "id_overlay_fps_avg_caption",
+     "id_overlay_fps_avg_value", "平均帧率", kPerformance},
+    {SHELLUI_OPTION_UPTIME, "运行", "id_overlay_uptime_caption",
+     "id_overlay_uptime_value", "主机运行时长", kSession},
 };
 
 constexpr const char *kPanelId = "id_overlay_panel";
@@ -842,6 +842,56 @@ bool game_overlay_settling() {
   return true;
 }
 
+static float layout_safe_area() {
+  MonoClass *system = pui_class(pui_root, "UISystem");
+  MonoClass *layout = pui_class(pui_root, "LayoutSettings");
+
+  if (!system || !layout)
+    return 0.0f;
+
+  MonoRoot settings(
+      Get_Property<MonoObject *>(system, nullptr, "LayoutSettings"));
+
+  return settings.get()
+             ? Get_Property<float>(layout, settings.get(), "SafeAreaScale")
+             : 0.0f;
+}
+
+float safe_area_ratio() {
+  static float ratio = 1.0f;
+  static int64_t next_read;
+  const int64_t now = uptime_ms();
+
+  if (now < next_read)
+    return ratio;
+
+  next_read = now + 1000;
+
+  const float layout = layout_safe_area();
+  SceSystemServiceDisplaySafeAreaInfo info{};
+  const int status = sceSystemServiceGetDisplaySafeAreaInfo
+                         ? sceSystemServiceGetDisplaySafeAreaInfo(&info)
+                         : -1;
+  const float system = status == 0 ? info.ratio : 0.0f;
+  const float source = layout >= 0.8f && layout <= 1.0f ? layout : system;
+  const float read = source >= 0.8f && source <= 1.0f ? source : 1.0f;
+
+  static float seen[3] = {-1.0f, -1.0f, -1.0f};
+  const float now_seen[3] = {layout, system, (float)status};
+
+  if (read != ratio || memcmp(seen, now_seen, sizeof(seen))) {
+    memcpy(seen, now_seen, sizeof(seen));
+    hen_log(INFO,
+            "[Overlay] Display area is now %.0f%% of the screen (layout %.3f, "
+            "system %.3f status 0x%08x)",
+            read * 100.0f, layout, system, status);
+  }
+
+  ratio = read;
+
+  return ratio;
+}
+
 void update_game_overlay() {
   OverlaySettings settings = overlay_settings();
   uint64_t options = settings.options;
@@ -868,6 +918,31 @@ void update_game_overlay() {
 
   if (fit_height < 360.0f)
     fit_height = kScreenHeight;
+
+  const float safe = safe_area_ratio();
+
+  fit_height *= safe;
+
+  {
+    static float shown[6];
+    MonoClass *klass = widget_class();
+    const float layer[6] = {
+        Get_Property<float>(klass, root.get(), "X"),
+        Get_Property<float>(klass, root.get(), "Y"),
+        Get_Property<float>(klass, root.get(), "Width"),
+        Get_Property<float>(klass, root.get(), "Height"),
+        Get_Property<bool>(klass, root.get(), "Visible") ? 1.0f : 0.0f,
+        safe};
+
+    if (memcmp(shown, layer, sizeof(layer))) {
+      memcpy(shown, layer, sizeof(layer));
+      hen_log(INFO,
+              "[Overlay] Game layer at %.0f,%.0f size %.0fx%.0f visible %d; "
+              "display area %.0f%%",
+              layer[0], layer[1], layer[2], layer[3], (int)layer[4],
+              layer[5] * 100.0f);
+    }
+  }
 
   settings.text_size = fit_text_size(settings.text_size, options, fit_height);
 
@@ -951,6 +1026,12 @@ void update_game_overlay() {
 
   if (screen_height < 360.0f)
     screen_height = kScreenHeight;
+
+  const float inset_x = screen_width * (1.0f - safe) / 2.0f;
+  const float inset_y = screen_height * (1.0f - safe) / 2.0f;
+
+  screen_width -= inset_x * 2.0f;
+  screen_height -= inset_y * 2.0f;
 
   const float room = screen_width - kMargin * 2.0f;
   unsigned order[kReadingCount];
@@ -1038,8 +1119,8 @@ void update_game_overlay() {
 
     float value_x = center ? row_x + offsets[i] : x + width - values[i];
 
-    place(label_class(), rows[i].caption, row_x, row_y);
-    place(label_class(), rows[i].value, value_x, row_y);
+    place(label_class(), rows[i].caption, inset_x + row_x, inset_y + row_y);
+    place(label_class(), rows[i].value, inset_x + value_x, inset_y + row_y);
 
     if (center)
       row_x += widths[i] + kItemGap;
@@ -1050,7 +1131,8 @@ void update_game_overlay() {
   if (MonoObject *panel = handle_target(game_panel)) {
     Set_Property(panel_class(), panel, "Visible",
                  count != 0 && (options & SHELLUI_OPTION_BACKGROUND) != 0);
-    place(panel_class(), game_panel, x - kPanelPad, y - kPanelPad);
+    place(panel_class(), game_panel, inset_x + x - kPanelPad,
+          inset_y + y - kPanelPad);
     Set_Property(panel_class(), panel, "Width", width + kPanelPad * 2.0f);
     Set_Property(panel_class(), panel, "Height", height + kPanelPad * 2.0f);
   }
@@ -1058,7 +1140,8 @@ void update_game_overlay() {
   if (MonoObject *accent = handle_target(game_accent)) {
     Set_Property(panel_class(), accent, "Visible",
                  count != 0 && (options & SHELLUI_OPTION_BACKGROUND) != 0);
-    place(panel_class(), game_accent, x - kPanelPad, y - kPanelPad);
+    place(panel_class(), game_accent, inset_x + x - kPanelPad,
+          inset_y + y - kPanelPad);
     Set_Property(panel_class(), accent, "Width", kAccentWidth);
     Set_Property(panel_class(), accent, "Height", height + kPanelPad * 2.0f);
   }

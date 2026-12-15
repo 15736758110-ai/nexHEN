@@ -76,7 +76,7 @@ Core HEN features such as fake PKG support rely on kstuff on both consoles.
    - **PS5**: send `nexHEN-PS5.elf` to an ELF loader on port 9021.
 3. Open **Settings > ★ nexHEN Toolbox**, or the toolbox entry in the quick menu.
 
-Put payloads, plugins and packages in `/data/nexHEN/payloads`, `plugins` and `pkgs` over FTP, or [anywhere else nexHEN looks](docs/configuration.md#where-nexhen-looks-for-files).
+Put payloads, plugins and packages in `/data/nexHEN/payloads`, `plugins` and `pkgs` over FTP, or [anywhere else nexHEN looks](docs/configuration.md#where-nexhen-looks-for-files). Any `payloads` or `plugins` folder in `/data` or on a drive, or one folder down such as `/data/GoldHEN/plugins` or `/data/etaHEN/payloads`, is found too, so files you already have from another HEN show up without moving them.
 
 ## Why nexHEN
 
@@ -128,9 +128,10 @@ Everything works on both consoles unless it is marked **PS4** or **PS5**.
 ### Payloads and plugins
 
 - Start or stop any payload, or load it at startup in the order you choose.
-- ELF payloads on both consoles; **PS4**: BIN payloads too.
-- Load or unload plugins in the running game.
+- ELF and SELF payloads on both consoles; **PS4**: BIN and legacy ELF payloads too, such as ones built with [PS4-Kernel-SDK](https://github.com/Prefixmodz/PS4-Kernel-SDK).
+- Load or unload plugins in the running game: signed or unsigned PRX and SPRX modules, and ELF plugins started inside the game.
 - Autoload plugins for every title or chosen titles.
+- Finds `payloads` and `plugins` folders in `/data` and on drives, including ones left by other HENs.
 
 ### Cheats
 
@@ -141,7 +142,7 @@ Everything works on both consoles unless it is marked **PS4** or **PS5**.
 
 - Finds packages on internal storage and every connected drive.
 - Install one, or queue several and install them all.
-- Install from a URL, a path on the console or a web upload page.
+- Install from a URL, a path on the console or a web upload page. URLs are followed through redirects first.
 
 ### Services
 
@@ -205,6 +206,7 @@ nexHEN is made by [ItsJokerZz](https://github.com/ItsJokerZz), standing on the s
 <table>
   <tr><td>ArabPixel</td><td>kalaposfos</td><td>zReal</td><td>Grum</td></tr>
   <tr><td>GOTAY</td><td>RaringM</td><td>Nobody64</td><td>Optus</td></tr>
+  <tr><td>Basil</td><td>earthonion</td><td>TRESOP</td></tr>
 </table>
 
 ### Built on

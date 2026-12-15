@@ -158,23 +158,22 @@ std::string package_status_text(const QueueEntry &entry) {
   std::string percent = std::to_string(entry.percent) + "%";
 
   if (entry.state == "installing")
-    return "Installing " + percent;
+    return "正在安装 " + percent;
 
   if (entry.state == "uploading")
-    return "Uploading " + percent;
+    return "正在上传 " + percent;
 
   if (entry.state == "waiting")
-    return "Queued for install";
+    return "已排队，等待安装";
 
   if (entry.state == "paused")
-    return entry.message.empty() ? "Paused" : entry.message;
+    return entry.message.empty() ? "已暂停" : entry.message;
 
   if (entry.state == "done")
-    return entry.message.empty() ? "Installed · press to install again"
-                                 : entry.message;
+    return entry.message.empty() ? "已安装" : entry.message;
 
   if (entry.state == "error")
-    return entry.message.empty() ? "Install failed · press to retry"
+    return entry.message.empty() ? "安装失败 · 按一下重试"
                                  : entry.message;
 
   return "";
@@ -239,8 +238,8 @@ std::string package_summary(const PackageFile &file) {
 std::string package_upload_hint() {
   std::string address = console_ip_address();
 
-  return "Upload or add a link from a browser at http://" +
-         (address.empty() ? std::string("this console") : address) + ":" +
+  return "用浏览器打开 http://" +
+         (address.empty() ? std::string("本机") : address) + ":" +
          std::to_string(NEXHEN_PKG_PORT);
 }
 
@@ -269,7 +268,7 @@ std::vector<PackageSource> package_sources() {
       const std::string name = family + std::to_string(index);
 
       sources.push_back({name,
-                         (*family == 'u' ? "USB " : "Extended Storage ") +
+                         (*family == 'u' ? "U 盘 " : "扩展存储 ") +
                              std::to_string(index),
                          "/mnt/" + name, *family == 'u' ? "usb" : "drive"});
     }
@@ -292,7 +291,7 @@ std::vector<PackageFile> source_files(const PackageSource &source,
 }
 
 std::string package_count(size_t count) {
-  return std::to_string(count) + (count == 1 ? " package" : " packages");
+  return std::to_string(count) + (" 个安装包");
 }
 
 void append_package_source(XMLDocument &doc, XMLElement *list,
@@ -307,11 +306,11 @@ void append_package_source(XMLDocument &doc, XMLElement *list,
 
   if (!files.empty()) {
     const std::string what =
-        package_count(files.size()) + " from " + display_dir(source.root);
+        package_count(files.size()) + " · 位置：" + display_dir(source.root);
 
-    add_row(doc, list, "button", kPackageAllPrefix + source.key, "Install All",
-            "Queues " + what, "download_all")
-        ->SetAttribute("confirm", ("Queue " + what + "?").c_str());
+    add_row(doc, list, "button", kPackageAllPrefix + source.key, "全部安装",
+            "将排队 " + what, "download_all")
+        ->SetAttribute("confirm", ("要排队 " + what + " 吗？").c_str());
     list->LastChildElement()->SetAttribute("confirm_phrase", kConfirmPhrase);
   }
 
@@ -346,12 +345,12 @@ void append_package_source(XMLDocument &doc, XMLElement *list,
   }
 
   if (!count)
-    add_label(doc, list, "id_no_pkgs_label", "No packages here");
+    add_label(doc, list, "id_no_pkgs_label", "这里没有安装包");
   else if (files.size() > count)
     add_label(doc, list, "id_more_pkgs_label",
-              "Showing " + std::to_string(count) + " of " +
-                  std::to_string(files.size()) +
-                  " · Install All queues every one");
+              "共 " + std::to_string(files.size()) + " 个，显示前 " +
+                  std::to_string(count) + " 个" +
+                  " · 「全部安装」会把每一个都排队");
 }
 }
 
@@ -381,9 +380,17 @@ void append_packages(XMLDocument &doc, XMLElement *list) {
   }
 
   if (!count)
-    add_label(doc, list, "id_no_pkgs_label", "No packages found on any drive");
+    add_label(doc, list, "id_no_pkgs_label", "所有存储设备上都没找到安装包");
 
   add_label(doc, list, "id_pkg_upload_hint", package_upload_hint());
+}
+
+bool package_failed(const std::string &target) {
+  for (const QueueEntry &entry : package_queue())
+    if (entry.target == target)
+      return entry.state == "error";
+
+  return false;
 }
 
 void append_queue(XMLDocument &doc, XMLElement *list) {
@@ -413,13 +420,13 @@ void append_queue(XMLDocument &doc, XMLElement *list) {
   }
 
   if (!count) {
-    add_label(doc, list, "id_no_queue_label", "No packages queued");
+    add_label(doc, list, "id_no_queue_label", "队列里没有安装包");
     return;
   }
 
-  add_row(doc, list, "button", "id_clear_pkg_queue", "Clear Queue",
-          "Removes every entry; one that is installing is cancelled", "trash")
-      ->SetAttribute("confirm", "Remove every entry from the queue?");
+  add_row(doc, list, "button", "id_clear_pkg_queue", "清空队列",
+          "移除所有条目；正在安装的那一项会被取消", "trash")
+      ->SetAttribute("confirm", "要把队列里所有条目都移除吗？");
   list->LastChildElement()->SetAttribute("confirm_phrase", kConfirmPhrase);
 }
 

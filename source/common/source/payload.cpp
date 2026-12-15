@@ -31,6 +31,14 @@ bool is_elf_header(const uint8_t *data, size_t size) {
   return data && size >= 4 && !memcmp(data, "\177ELF", 4);
 }
 
+bool is_self_header(const uint8_t *data, size_t size) {
+  static const uint8_t orbis[] = {0x4f, 0x15, 0x3d, 0x1d};
+  static const uint8_t prospero[] = {0x54, 0x14, 0xf5, 0xee};
+
+  return data && size >= 4 &&
+         (!memcmp(data, orbis, 4) || !memcmp(data, prospero, 4));
+}
+
 bool read_payload(const char *path, std::vector<uint8_t> &data) {
   int fd = open(path, O_RDONLY);
 
@@ -149,9 +157,11 @@ std::string release_text(const release_tag &tag) {
 }
 
 bool relay_elf(const uint8_t *data, size_t size) {
-  if (!data || !size || !elf_valid(data, size)) {
+  if (!data || !size ||
+      (!elf_valid(data, size) && !is_self_header(data, size))) {
     hen_log(WARN,
-            "[Relay] Not sending %zu bytes to the loader: not a valid ELF",
+            "[Relay] Not sending %zu bytes to the loader: not a valid ELF or "
+            "SELF",
             size);
     errno = ENOEXEC;
     return false;
@@ -214,7 +224,7 @@ bool autoload_option(const std::string &options) {
   return autoload;
 }
 
-} // namespace payload_detail
+}
 
 static payload_entry *find_entry(std::vector<payload_entry> &entries,
                                  const std::string &name) {

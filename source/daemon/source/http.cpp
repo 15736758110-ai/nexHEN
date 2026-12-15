@@ -41,36 +41,6 @@ struct download_sink {
   size_t limit;
 };
 
-template <typename T>
-static bool resolve(int handle, const char *name, T &function,
-                    bool required = true) {
-  void *address = nullptr;
-
-  if (handle >= 0)
-    sceKernelDlsym(handle, name, &address);
-
-  if (!address && handle >= 0) {
-    char nid[12] = {};
-
-    nid_encode(name, nid);
-    address = (void *)kernel_dynlib_resolve(getpid(), (uint32_t)handle, nid);
-  }
-
-  for (int other = 1; !address && other < 200; ++other)
-    sceKernelDlsym(other, name, &address);
-
-  if (!address) {
-    if (required)
-      hen_log(FAIL, "[HTTP] %s is missing", name);
-
-    return false;
-  }
-
-  function = reinterpret_cast<T>(address);
-
-  return true;
-}
-
 static size_t on_download_data(char *data, size_t size, size_t count,
                                void *user) {
   download_sink *sink = static_cast<download_sink *>(user);
@@ -104,48 +74,32 @@ static size_t on_download_data(char *data, size_t size, size_t count,
 
 static std::mutex download_lock;
 
-#define SCE_HTTP_VERSION_1_1 2
-#define SCE_HTTP_METHOD_GET 0
-#define SCE_HTTP_MAX_REDIRECTS 5
-#define SCE_HTTP_TIMEOUT_RESOLVE (10u * 1000u * 1000u)
-#define SCE_HTTP_TIMEOUT_CONNECT (30u * 1000u * 1000u)
-#define SCE_HTTP_TIMEOUT_IO (60u * 1000u * 1000u)
-#define SCE_NET_POOL_SIZE (128 * 1024)
-#define SCE_SSL_POOL_SIZE (512 * 1024)
-#define SCE_HTTP_POOL_SIZE (512 * 1024)
-#define SCE_HTTP_HEADER_MAX (64 * 1024)
-
-struct ssl_data {
-  char *ptr;
-  size_t size;
-};
-
 struct sce_http_api {
   int context = -1;
 
-  int (*net_init)() = nullptr;
-  int (*net_pool_create)(const char *, int, int) = nullptr;
-  int (*ssl_init)(size_t) = nullptr;
-  int (*http_init)(int, int, size_t) = nullptr;
-  int (*create_template)(int, const char *, int, int) = nullptr;
-  int (*delete_template)(int) = nullptr;
-  int (*create_connection)(int, const char *, int) = nullptr;
-  int (*delete_connection)(int) = nullptr;
-  int (*create_request)(int, int, const char *, uint64_t) = nullptr;
-  int (*delete_request)(int) = nullptr;
-  int (*send_request)(int, const void *, size_t) = nullptr;
-  int (*status_code)(int, int *) = nullptr;
-  int (*read_data)(int, void *, size_t) = nullptr;
-  int (*response_header)(int, const char *, const char **, size_t *) = nullptr;
-  int (*auto_redirect)(int, int) = nullptr;
-  int (*ssl_callback)(int, void *, void *) = nullptr;
-  int (*header_max)(int, size_t) = nullptr;
-  int (*resolve_timeout)(int, uint32_t) = nullptr;
-  int (*connect_timeout)(int, uint32_t) = nullptr;
-  int (*send_timeout)(int, uint32_t) = nullptr;
-  int (*recv_timeout)(int, uint32_t) = nullptr;
-  int (*load_cert)(int, int, const ssl_data **, const ssl_data *,
-                   const ssl_data *) = nullptr;
+  sceNetInitFn net_init = nullptr;
+  sceNetPoolCreateFn net_pool_create = nullptr;
+  sceSslInitFn ssl_init = nullptr;
+  sceHttpInitFn http_init = nullptr;
+  sceHttpCreateTemplateFn create_template = nullptr;
+  sceHttpDeleteTemplateFn delete_template = nullptr;
+  sceHttpCreateConnectionWithURLFn create_connection = nullptr;
+  sceHttpDeleteConnectionFn delete_connection = nullptr;
+  sceHttpCreateRequestWithURLFn create_request = nullptr;
+  sceHttpDeleteRequestFn delete_request = nullptr;
+  sceHttpSendRequestFn send_request = nullptr;
+  sceHttpGetStatusCodeFn status_code = nullptr;
+  sceHttpReadDataFn read_data = nullptr;
+  sceHttpGetAllResponseHeadersFn all_headers = nullptr;
+  sceHttpParseResponseHeaderFn parse_header = nullptr;
+  sceHttpSetAutoRedirectFn auto_redirect = nullptr;
+  sceHttpsSetSslCallbackFn ssl_callback = nullptr;
+  sceHttpSetResponseHeaderMaxSizeFn header_max = nullptr;
+  sceHttpSetResolveTimeOutFn resolve_timeout = nullptr;
+  sceHttpSetConnectTimeOutFn connect_timeout = nullptr;
+  sceHttpSetSendTimeOutFn send_timeout = nullptr;
+  sceHttpSetRecvTimeOutFn recv_timeout = nullptr;
+  sceHttpsLoadCertFn load_cert = nullptr;
 };
 
 static std::vector<std::string> pem_entries(const char *pem, size_t size) {
@@ -176,8 +130,8 @@ static std::vector<std::string> pem_entries(const char *pem, size_t size) {
 
 static void trust_bundle(const sce_http_api &api) {
   static std::vector<std::string> certificates;
-  static std::vector<ssl_data> data;
-  static std::vector<const ssl_data *> list;
+  static std::vector<SceSslData> data;
+  static std::vector<const SceSslData *> list;
 
   if (!api.load_cert)
     return;
@@ -189,7 +143,7 @@ static void trust_bundle(const sce_http_api &api) {
     data.push_back({pem.data(), pem.size()});
   }
 
-  for (const ssl_data &entry : data)
+  for (const SceSslData &entry : data)
     list.push_back(&entry);
 
   int rc = api.load_cert(api.context, (int)list.size(), list.data(), nullptr,
@@ -243,31 +197,35 @@ static const sce_http_api *sce_http_client() {
   int ssl = handles[2];
   int http = handles[3];
 
-  if (!resolve(net, "sceNetInit", api.net_init) ||
-      !resolve(net, "sceNetPoolCreate", api.net_pool_create) ||
-      !resolve(ssl, "sceSslInit", api.ssl_init) ||
-      !resolve(http, "sceHttpInit", api.http_init) ||
-      !resolve(http, "sceHttpCreateTemplate", api.create_template) ||
-      !resolve(http, "sceHttpDeleteTemplate", api.delete_template) ||
-      !resolve(http, "sceHttpCreateConnectionWithURL", api.create_connection) ||
-      !resolve(http, "sceHttpDeleteConnection", api.delete_connection) ||
-      !resolve(http, "sceHttpCreateRequestWithURL", api.create_request) ||
-      !resolve(http, "sceHttpDeleteRequest", api.delete_request) ||
-      !resolve(http, "sceHttpSendRequest", api.send_request) ||
-      !resolve(http, "sceHttpGetStatusCode", api.status_code) ||
-      !resolve(http, "sceHttpReadData", api.read_data))
+  if (!resolve_sdk_function(net, "sceNetInit", api.net_init, "HTTP") ||
+      !resolve_sdk_function(net, "sceNetPoolCreate", api.net_pool_create, "HTTP") ||
+      !resolve_sdk_function(ssl, "sceSslInit", api.ssl_init, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpInit", api.http_init, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpCreateTemplate", api.create_template, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpDeleteTemplate", api.delete_template, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpCreateConnectionWithURL", api.create_connection, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpDeleteConnection", api.delete_connection, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpCreateRequestWithURL", api.create_request, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpDeleteRequest", api.delete_request, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpSendRequest", api.send_request, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpGetStatusCode", api.status_code, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpReadData", api.read_data, "HTTP"))
     return nullptr;
 
-  resolve(http, "sceHttpGetResponseHeader", api.response_header, false);
+  if (!resolve_sdk_function(http, "sceHttpGetAllResponseHeaders",
+                            api.all_headers, "HTTP") ||
+      !resolve_sdk_function(http, "sceHttpParseResponseHeader",
+                            api.parse_header, "HTTP"))
+    api.all_headers = nullptr;
 
-  resolve(http, "sceHttpSetAutoRedirect", api.auto_redirect, false);
-  resolve(http, "sceHttpsSetSslCallback", api.ssl_callback, false);
-  resolve(http, "sceHttpSetResponseHeaderMaxSize", api.header_max, false);
-  resolve(http, "sceHttpSetResolveTimeOut", api.resolve_timeout, false);
-  resolve(http, "sceHttpSetConnectTimeOut", api.connect_timeout, false);
-  resolve(http, "sceHttpSetSendTimeOut", api.send_timeout, false);
-  resolve(http, "sceHttpSetRecvTimeOut", api.recv_timeout, false);
-  resolve(http, "sceHttpsLoadCert", api.load_cert, false);
+  resolve_sdk_function(http, "sceHttpSetAutoRedirect", api.auto_redirect);
+  resolve_sdk_function(http, "sceHttpsSetSslCallback", api.ssl_callback);
+  resolve_sdk_function(http, "sceHttpSetResponseHeaderMaxSize", api.header_max);
+  resolve_sdk_function(http, "sceHttpSetResolveTimeOut", api.resolve_timeout);
+  resolve_sdk_function(http, "sceHttpSetConnectTimeOut", api.connect_timeout);
+  resolve_sdk_function(http, "sceHttpSetSendTimeOut", api.send_timeout);
+  resolve_sdk_function(http, "sceHttpSetRecvTimeOut", api.recv_timeout);
+  resolve_sdk_function(http, "sceHttpsLoadCert", api.load_cert);
 
   api.net_init();
 
@@ -320,7 +278,8 @@ static std::string redirect_target(const std::string &from,
 }
 
 static bool run_sce_download(const sce_http_api *api, const char *source,
-                             download_sink &sink) {
+                             download_sink &sink,
+                             std::string *reached = nullptr) {
   std::string url = source;
 
   for (int hop = 0; hop <= SCE_HTTP_MAX_REDIRECTS; ++hop) {
@@ -335,7 +294,7 @@ static bool run_sce_download(const sce_http_api *api, const char *source,
 
     if (tmpl >= 0) {
       if (api->auto_redirect)
-        api->auto_redirect(tmpl, api->response_header ? 0 : 1);
+        api->auto_redirect(tmpl, api->all_headers ? 0 : 1);
 
       if (api->header_max)
         api->header_max(tmpl, SCE_HTTP_HEADER_MAX);
@@ -349,8 +308,9 @@ static bool run_sce_download(const sce_http_api *api, const char *source,
     }
 
     if (connection >= 0) {
-      request =
-          api->create_request(connection, SCE_HTTP_METHOD_GET, url.c_str(), 0);
+      request = api->create_request(
+          connection, reached ? SCE_HTTP_METHOD_HEAD : SCE_HTTP_METHOD_GET,
+          url.c_str(), 0);
       result = request;
     }
 
@@ -374,16 +334,23 @@ static bool run_sce_download(const sce_http_api *api, const char *source,
       result = api->status_code(request, &status);
 
       if (result >= 0 && status >= 300 && status < 400) {
+        char *headers = nullptr;
+        size_t size = 0;
         const char *value = nullptr;
         size_t length = 0;
 
-        if (api->response_header &&
-            api->response_header(request, "Location", &value, &length) >= 0 &&
+        if (api->all_headers &&
+            api->all_headers(request, &headers, &size) >= 0 && headers &&
+            api->parse_header(headers, size, "Location", &value, &length) >=
+                0 &&
             value && length)
           next =
               redirect_target(url, std::string(value, strnlen(value, length)));
         else
           status = -1;
+      } else if (result >= 0 && reached) {
+        *reached = url;
+        done = true;
       } else if (result >= 0 && status == 200) {
         char buffer[0x4000];
         int count;
@@ -417,7 +384,7 @@ static bool run_sce_download(const sce_http_api *api, const char *source,
     if (tmpl >= 0)
       api->delete_template(tmpl);
 
-    if (done && sink.total)
+    if (done && (reached || sink.total))
       return true;
 
     if (!next.empty() && result >= 0) {
@@ -479,6 +446,30 @@ bool Downloader::fetch_text(const char *url, std::string &text, size_t limit) {
   return false;
 }
 
+std::string package_url(const std::string &url) {
+  std::string reached;
+
+  {
+    std::lock_guard<std::mutex> guard(download_lock);
+    const sce_http_api *api = sce_http_client();
+    download_sink sink{-1, nullptr, 0, false, 0};
+
+    if (!api || !run_sce_download(api, url.c_str(), sink, &reached))
+      reached.clear();
+  }
+
+  if (reached.empty())
+    reached = url;
+  else if (reached != url)
+    hen_log(INFO, "[PKG] %s redirects to %s", url.c_str(), reached.c_str());
+
+  if (reached.size() < 4 ||
+      strcasecmp(reached.c_str() + reached.size() - 4, ".pkg"))
+    reached += reached.find('?') == std::string::npos ? "?.pkg" : "&.pkg";
+
+  return reached;
+}
+
 static bool download_to(const char *url, const char *path) {
   Downloader downloader;
 
@@ -493,10 +484,10 @@ static void *update_thread(void *) {
   std::string message;
 
   hen_log(INFO, "[Update] Downloading %s", url.c_str());
-  notify("Downloading the latest " NAME_SYM "...");
+  notify("正在下载最新的 " NAME_SYM "...");
 
   if (!download_to(url.c_str(), UPDATE_FILE ".tmp")) {
-    notify("The update download failed");
+    notify("更新下载失败");
   } else if (!apply_update(UPDATE_FILE ".tmp", message)) {
     hen_log(INFO, "[Update] %s", message.c_str());
     notify("%s", message.c_str());
@@ -511,12 +502,12 @@ static void *update_thread(void *) {
 bool start_update(const std::string &url, std::string &message) {
   if (!url.empty() && !url.starts_with("http://") &&
       !url.starts_with("https://")) {
-    message = "Expected an http or https link";
+    message = "需要 http 或 https 链接";
     return false;
   }
 
   if (update_running.exchange(true)) {
-    message = "An update is already running";
+    message = "已有更新在进行中";
     return false;
   }
 
@@ -527,13 +518,13 @@ bool start_update(const std::string &url, std::string &message) {
   if (pthread_create(&thread, nullptr, update_thread, nullptr) != 0) {
     update_running = false;
     hen_log(ERROR, "[Update] Could not start the update thread");
-    message = "Could not start the update thread";
+    message = "无法启动更新线程";
 
     return false;
   }
 
   pthread_detach(thread);
-  message = "Downloading " + update_source;
+  message = "正在下载 " + update_source;
 
   return true;
 }

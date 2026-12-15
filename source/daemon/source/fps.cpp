@@ -43,6 +43,65 @@ bool range_logged;
 int announced_app = -1;
 char failure_detail[96];
 process_info pending_detach;
+int cached_fd = -1;
+uint64_t cached_port;
+uintptr_t cached_base;
+process_info cached_process;
+double full_read_at;
+
+constexpr double kFullReadInterval = 5;
+
+void drop_cached_fd() {
+  if (cached_fd >= 0)
+    close(cached_fd);
+
+  cached_fd = -1;
+  cached_process = {};
+}
+
+bool dce_count(int fd, uint64_t port, uint64_t &count) {
+  struct Packet {
+    DceFlipStatus status;
+    uint64_t guard[4];
+  } packet{};
+
+  DceQuery query{
+      10, port, (uintptr_t)&packet.status, sizeof(packet.status), {0, 0}};
+
+  for (auto &word : packet.guard)
+    word = UINT64_C(0xa5a5a5a5a5a5a5a5);
+
+  if (ioctl(fd, 0xc0308203UL, &query))
+    return false;
+
+  for (auto word : packet.guard)
+    if (word != UINT64_C(0xa5a5a5a5a5a5a5a5)) {
+      errno = EOVERFLOW;
+      return false;
+    }
+
+  count = packet.status.count;
+
+  return true;
+}
+
+bool same_process(const process_info &a, const process_info &b);
+
+bool cached_count(const process_info &process, uint64_t &count, uint64_t &port,
+                  uintptr_t &base) {
+  if (cached_fd < 0 || !same_process(cached_process, process))
+    return false;
+
+  if (!dce_count(cached_fd, cached_port, count)) {
+    drop_cached_fd();
+    return false;
+  }
+
+  port = cached_port;
+  base = cached_base;
+
+  return true;
+}
 
 bool same_process(const process_info &a, const process_info &b) {
   return same_instance(a, b) && a.name == b.name;
@@ -192,33 +251,24 @@ bool read_count(int app, const process_info &process, uint64_t &count,
     if (dce_fd < 0)
       return false;
 
-    struct Packet {
-      DceFlipStatus status;
-      uint64_t guard[4];
-    } packet{};
-
-    DceQuery query{
-        10, port, (uintptr_t)&packet.status, sizeof(packet.status), {0, 0}};
-
-    for (auto &word : packet.guard)
-      word = UINT64_C(0xa5a5a5a5a5a5a5a5);
-
     stage = "DCE status";
 
-    if (ioctl(dce_fd, 0xc0308203UL, &query))
+    if (!dce_count(dce_fd, port, count))
       return false;
 
-    for (auto word : packet.guard)
-      if (word != UINT64_C(0xa5a5a5a5a5a5a5a5)) {
-        errno = EOVERFLOW;
-        return false;
-      }
-
-    count = packet.status.count;
     base = obj.mapbase;
 
     return true;
   }();
+
+  if (ok && !headset && !headset_only && dce_fd >= 0) {
+    drop_cached_fd();
+    cached_fd = dce_fd;
+    cached_port = port;
+    cached_base = base;
+    cached_process = process;
+    dce_fd = -1;
+  }
 
   int error = ok ? 0 : (errno ? errno : EIO);
 
@@ -249,6 +299,7 @@ bool read_count(int app, const process_info &process, uint64_t &count,
 }
 
 void stop_fps() {
+  drop_cached_fd();
   release_pending_trace();
   active_app = -1;
   sampled_process = {};
@@ -354,6 +405,7 @@ void update_fps(unsigned options) {
   }
 
   if (!(options & SHELLUI_OPTION_FPS)) {
+    drop_cached_fd();
     check_headset(app);
 
     return;
@@ -367,6 +419,7 @@ void update_fps(unsigned options) {
   const process_info process = game_process(app);
 
   if (!same_process(sampled_process, process)) {
+    drop_cached_fd();
     sampled_process = process;
     sampled_base = 0;
     previous_time = 0;
@@ -384,8 +437,10 @@ void update_fps(unsigned options) {
 
   const double now = ts.tv_sec + ts.tv_nsec / 1e9;
 
-  if (!sampleable(process))
+  if (!sampleable(process)) {
+    drop_cached_fd();
     return;
+  }
 
   if (!ready_since)
     ready_since = now;
@@ -396,9 +451,21 @@ void update_fps(unsigned options) {
   uint64_t count = 0, port = 0;
   uintptr_t base = 0;
   bool headset = false;
+  bool process_failed = false;
+  const bool recheck = headset_loaded(process.process_id) &&
+                       now - full_read_at >= kFullReadInterval;
 
-  if (process.process_id <= 0 ||
-      !read_count(app, process, count, port, base, headset)) {
+  if (recheck || !cached_count(process, count, port, base)) {
+    full_read_at = now;
+
+    if (process.process_id > 0 &&
+        !read_count(app, process, count, port, base, headset))
+      process_failed = true;
+  } else {
+    headset = headset_shown && headset_loaded(process.process_id);
+  }
+
+  if (process.process_id <= 0 || process_failed) {
     if (!failed)
       hen_log(ERROR,
               "[FPS] Game DCE status unavailable: app=%x pid=%d errno=%d", app,

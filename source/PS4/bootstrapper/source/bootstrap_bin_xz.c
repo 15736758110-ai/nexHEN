@@ -45,6 +45,10 @@ along with this program; see the file COPYING. If not, see
 #define ELFX_SAVE_PATH "/data/payload.bin"
 #define ELFX_SAVE_TEMP "/data/payload.bin.tmp"
 
+__attribute__((used, retain)) static const char platform_marker[] =
+    "\"platform\":\"" PLATFORM_NAME "\",\"version\":\"" HEN_VERSION
+    "\",\"build\":\"" HEN_BUILD "\"";
+
 static unsigned char *arena;
 static unsigned long arena_size;
 static unsigned long arena_used;

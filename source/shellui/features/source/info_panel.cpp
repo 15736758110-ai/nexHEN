@@ -62,19 +62,26 @@ struct InfoField {
 };
 
 constexpr InfoField info_fields[kInfoCount] = {
-    {"System Software", kInfoSection},
-    {"Release Check Mode", kInfoSection},
-    {"HDD", kInfoSection},
-    {"TRC Check Notifications", kInfoSection},
-    {"NP Debug", kInfoSection},
-    {"Operation Mode", kInfoSection},
-    {"IP Address", kNetworkSection},
-    {"MAC Address", kNetworkSection},
-    {"DHCP Host Name", kNetworkSection},
-    {"Serial No", kSystemSection},
-    {"Model Name", kSystemSection},
-    {"System Name", kSystemSection},
+    {"系统软件", kInfoSection},
+    {"版本校验模式", kInfoSection},
+    {"硬盘", kInfoSection},
+    {"TRC 校验通知", kInfoSection},
+    {"NP 调试", kInfoSection},
+    {"运行模式", kInfoSection},
+    {"IP 地址", kNetworkSection},
+    {"MAC 地址", kNetworkSection},
+    {"DHCP 主机名", kNetworkSection},
+    {"序列号", kSystemSection},
+    {"机型", kSystemSection},
+    {"系统名称", kSystemSection},
     {NAME_SYM, kSystemSection},
+};
+
+// 面板显示用中文，取系统原生文本仍必须用英文原名做前缀匹配
+constexpr const char *info_keys[kInfoCount] = {
+    "System Software", "Release Check Mode", "HDD", "TRC Check Notifications",
+    "NP Debug", "Operation Mode", "IP Address", "MAC Address",
+    "DHCP Host Name", "Serial No", "Model Name", "System Name", NAME_SYM,
 };
 
 std::string device_value(size_t kind, const std::string &native);
@@ -82,10 +89,10 @@ std::string device_value(size_t kind, const std::string &native);
 std::string info_value(size_t kind, const std::string &native) {
   switch (kind) {
   case kTrcCheck:
-    return "Disable";
+    return "关闭";
 
   case kNpDebug:
-    return "Off";
+    return "关";
 
   case kHenVersion:
     return std::string(version_name) + "b" + build_number;
@@ -137,6 +144,7 @@ struct PanelLabel {
 PanelLabel info_label;
 PanelLabel network_label;
 PanelLabel system_label;
+PanelLabel model_label;
 
 std::string native_value(const std::string &text, const char *label) {
   std::string prefix = std::string(label) + ':';
@@ -173,7 +181,7 @@ std::string device_value(size_t kind, const std::string &native) {
     return status_system_name;
 
   default:
-    return native_value(native, info_fields[kind].label);
+    return native_value(native, info_keys[kind]);
   }
 }
 
@@ -204,7 +212,8 @@ void restore_label(PanelLabel &label) {
   release_handle(&label.widget);
 }
 
-void update_label(PanelLabel &label, InfoSection section, bool refresh) {
+void update_label(PanelLabel &label, InfoSection section, bool refresh,
+                  const std::string &extra = "") {
   MonoObject *widget = handle_target(label.widget);
   MonoObject *current = label_text(widget);
 
@@ -225,7 +234,8 @@ void update_label(PanelLabel &label, InfoSection section, bool refresh) {
 
   for (const std::string &line :
        info_rows(section,
-                 Mono_to_String((MonoString *)handle_target(label.original)))) {
+                 Mono_to_String((MonoString *)handle_target(label.original)) +
+                     extra)) {
     if (!text.empty())
       text += '\n';
 
@@ -245,6 +255,28 @@ void update_label(PanelLabel &label, InfoSection section, bool refresh) {
   set_property_value(widget, "Text", handle_target(label.replacement));
 }
 
+void hide_label(PanelLabel &label) {
+  MonoObject *widget = handle_target(label.widget);
+  MonoObject *current = label_text(widget);
+
+  if (!current || current == handle_target(label.replacement))
+    return;
+
+  release_handle(&label.original);
+  label.original = mono_gchandle_new(current, 0);
+
+  if (!label.replacement) {
+    MonoRoot empty((MonoObject *)mono_string_new(Root_Domain, ""));
+
+    if (!empty.get())
+      return;
+
+    label.replacement = mono_gchandle_new(empty.get(), 0);
+  }
+
+  set_property_value(widget, "Text", handle_target(label.replacement));
+}
+
 void find_labels(MonoObject *panel) {
   MonoObject *child = get_field_value(panel, "firstChild");
 
@@ -258,6 +290,8 @@ void find_labels(MonoObject *panel) {
       slot = &network_label;
     else if (text.rfind("Serial No:", 0) == 0)
       slot = &system_label;
+    else if (text.rfind("Model Name:", 0) == 0)
+      slot = &model_label;
 
     if (slot && !slot->widget)
       slot->widget = mono_gchandle_new(child, 0);
@@ -330,7 +364,12 @@ void show_info_panel() {
 
   update_label(info_label, kInfoSection, refresh);
   update_label(network_label, kNetworkSection, refresh);
-  update_label(system_label, kSystemSection, refresh);
+  hide_label(model_label);
+  update_label(system_label, kSystemSection, refresh,
+               model_label.original
+                   ? "\n" + Mono_to_String((MonoString *)handle_target(
+                                model_label.original))
+                   : "");
 }
 
 void hide_info_panel() {
@@ -716,6 +755,7 @@ void remove_info_panel() {
   restore_label(info_label);
   restore_label(network_label);
   restore_label(system_label);
+  restore_label(model_label);
 
   MonoObject *timer = handle_target(timer_handle);
 

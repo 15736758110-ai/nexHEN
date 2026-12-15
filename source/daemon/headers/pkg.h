@@ -43,6 +43,7 @@ enum class QState { Waiting, Paused, Uploading, Installing, Done, Error };
 extern std::atomic_bool stopping;
 
 bool remote_target(const std::string &s);
+std::string package_url(const std::string &url);
 bool valid_target(const std::string &s);
 
 bool item_exists(int id);

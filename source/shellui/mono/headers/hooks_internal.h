@@ -34,7 +34,8 @@ extern unsigned option_quit_hook, option_build_hook, option_add_hook;
 extern unsigned menu_add_hook, menu_insert_hook;
 extern unsigned power_terminate_hook;
 extern unsigned offline_panel_hook, library_focus_hook, library_area_hook,
-    library_add_hook, quick_menu_items_hook, home_where_hook, settings_row_hook;
+    library_add_hook, quick_menu_items_hook, home_where_hook, home_where_old_hook,
+    settings_row_hook;
 extern void (*option_add)(MonoObject *, MonoString *, uint64_t, uint64_t,
                           MonoString *, MonoString *);
 
@@ -56,6 +57,7 @@ void offline_panel_detour(MonoObject *plugin, MonoString *message);
 void library_focus_detour(MonoObject *panel, bool focus);
 void library_add_detour(MonoObject *panel, int type);
 MonoString *home_where_detour(MonoObject *accessor, MonoObject *binds);
+MonoString *home_where_old_detour(MonoObject *accessor);
 void library_area_detour(MonoObject *panel, void *area, void *focus,
                          void *animate);
 void settings_row_detour(MonoObject *list, MonoObject *element);

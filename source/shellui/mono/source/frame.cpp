@@ -142,6 +142,9 @@ static const char *refresh_key_for_page(const std::string &id) {
   if (id == "id_payload_list")
     return "payload_list";
 
+  if (id == "id_manager_payloads")
+    return "manager_payloads";
+
   if (id == "id_auto_payloads")
     return "auto_payloads";
 

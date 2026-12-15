@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #ifdef __PROSPERO__
 
 #include "daemon.h"
+#include "self.h"
 
 #include "log.h"
 #include "system.h"
@@ -34,12 +35,6 @@ along with this program; see the file COPYING. If not, see
 
 namespace {
 
-constexpr uint32_t kOrbisMagic = 0x1D3D154F;
-constexpr uint32_t kProsperoMagic = 0xEEF51454;
-constexpr uint32_t kSceDynlibData = 0x61000000;
-constexpr uint32_t kSceRelro = 0x61000010;
-constexpr uint32_t kSceComment = 0x6FFFFF00;
-constexpr uint32_t kSceVersion = 0x6FFFFF01;
 constexpr uint64_t kSuperpage = 0x200000;
 
 constexpr size_t kVnodePager = 2;
@@ -47,28 +42,6 @@ constexpr size_t kSelfPager = 7;
 constexpr size_t kPagers = 8;
 constexpr size_t kPagerOps = 6;
 constexpr size_t kScanChunk = 0x100000;
-
-struct SelfHeader {
-  uint32_t magic;
-  uint8_t version;
-  uint8_t mode;
-  uint8_t endian;
-  uint8_t attributes;
-  uint32_t key_type;
-  uint16_t header_size;
-  uint16_t metadata_size;
-  uint64_t file_size;
-  uint16_t segment_count;
-  uint16_t flags;
-  uint8_t pad[4];
-};
-
-struct SelfSegment {
-  uint64_t flags;
-  uint64_t offset;
-  uint64_t compressed_size;
-  uint64_t uncompressed_size;
-};
 
 std::mutex pager_lock;
 uintptr_t pager_table = 0;

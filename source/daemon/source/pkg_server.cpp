@@ -466,10 +466,17 @@ static void resume_item(int id) {
   if (!it)
     return;
 
+  bool active = it->pause_req;
+
   it->pause_req = false;
 
-  if (it->state == QState::Paused)
+  if (it->state == QState::Paused && !active)
     it->state = QState::Waiting;
+}
+
+static bool started(const QItem &it) {
+  return it.state == QState::Installing ||
+         (it.state == QState::Paused && it.pause_req);
 }
 
 static bool cancel_item(int id) {
@@ -479,7 +486,7 @@ static bool cancel_item(int id) {
   if (!it)
     return false;
 
-  if (it->state == QState::Installing) {
+  if (started(*it)) {
     it->cancel_req = true;
     it->msg = "Cancelling...";
     return false;
@@ -496,7 +503,7 @@ static bool cancel_item(int id) {
 }
 
 static bool drop_locked(std::vector<QItem>::iterator &it) {
-  if (it->state == QState::Installing) {
+  if (started(*it)) {
     it->cancel_req = true;
     it->msg = "Cancelling...";
     ++it;
@@ -874,13 +881,13 @@ static void *upload_thread(void *argument) {
   int out = open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0777);
 
   if (out < 0)
-    error = "Cannot create the package file: " + std::string(strerror(errno));
+    error = "无法创建安装包文件：" + std::string(strerror(errno));
 
   auto store = [&](const char *data, size_t count) {
     if (write_all(out, data, count))
       return true;
 
-    error = "Cannot write the package: " + std::string(strerror(errno));
+    error = "无法写入安装包：" + std::string(strerror(errno));
 
     return false;
   };
@@ -900,7 +907,7 @@ static void *upload_thread(void *argument) {
 
   while (error.empty() && received < job->size) {
     if (stopping) {
-      error = "The package service is stopping";
+      error = "安装包服务正在停止";
       break;
     }
 
@@ -911,15 +918,15 @@ static void *upload_thread(void *argument) {
       continue;
 
     if (rc < 0) {
-      error = "Connection error: " + std::string(strerror(errno));
+      error = "连接错误：" + std::string(strerror(errno));
       break;
     }
 
     if (!rc) {
       if (time(nullptr) - last > 30)
-        error = "Upload stalled";
+        error = "上传停滞";
       else if (!item_exists(job->id))
-        error = "Upload stopped";
+        error = "上传已停止";
 
       continue;
     }
@@ -932,7 +939,7 @@ static void *upload_thread(void *argument) {
       continue;
 
     if (n <= 0) {
-      error = "Upload interrupted";
+      error = "上传被中断";
       break;
     }
 
@@ -944,7 +951,7 @@ static void *upload_thread(void *argument) {
 
     if (received >= next_report) {
       if (!item_exists(job->id)) {
-        error = "Upload stopped";
+        error = "上传已停止";
         break;
       }
 
@@ -956,10 +963,10 @@ static void *upload_thread(void *argument) {
   set_sent(job->id, received);
 
   if (out >= 0 && close(out) && error.empty())
-    error = "Cannot finish the package file: " + std::string(strerror(errno));
+    error = "无法完成安装包文件：" + std::string(strerror(errno));
 
   if (error.empty() && rename(part.c_str(), job->path.c_str()))
-    error = "Cannot store the package: " + std::string(strerror(errno));
+    error = "无法保存安装包：" + std::string(strerror(errno));
 
   if (error.empty()) {
     set_state(job->id, QState::Waiting);

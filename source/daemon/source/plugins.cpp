@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "payload.h"
 #include "process.h"
+#include "self.h"
 #include "system.h"
 #include "system_includes.h"
 
@@ -39,14 +40,12 @@ static constexpr unsigned plugin_load_timeout_ms = 14000;
 #ifdef __ORBIS__
 
 static constexpr long drive_wait_seconds = 30;
-static constexpr bool self_is_elf = false;
 static constexpr const char *game_prefix = "CUSA";
 
 #endif
 
 #ifdef __PROSPERO__
 
-static constexpr bool self_is_elf = true;
 static constexpr const char *game_prefix = "";
 
 #endif
@@ -66,14 +65,23 @@ static bool find_game(pid_t &pid, process_info &info) {
   return pid > 0 && info.tid.starts_with(game_prefix);
 }
 
-static bool plugin_extension(const std::string &name, bool &elf) {
+static bool plugin_extension(const std::string &name) {
   const std::string extension = file_extension(name);
 
-  elf = extension == ".elf" || (self_is_elf && extension == ".self");
-
-  return elf || extension == ".prx" || extension == ".sprx" ||
+  return extension == ".elf" || extension == ".prx" || extension == ".sprx" ||
          extension == ".self";
 }
+
+static bool raw_elf(const std::string &path, bool module) {
+  MappedFile image(path, 0);
+
+  return is_elf_header(image.data, image.size) &&
+         elf_is_module(image.data, image.size) == module;
+}
+
+static bool elf_plugin(const std::string &path) { return raw_elf(path, false); }
+
+static bool raw_module(const std::string &path) { return raw_elf(path, true); }
 
 static bool usable_plugin(const std::string &path) {
   struct stat st {};
@@ -85,7 +93,6 @@ static std::string plugin_root() { return PLUGIN_DIR; }
 
 static std::map<std::string, std::string> plugin_catalogue() {
   std::map<std::string, std::string> catalogue;
-  bool elf;
 
   mkdir(PLUGIN_DIR, 0777);
 
@@ -94,14 +101,13 @@ static std::map<std::string, std::string> plugin_catalogue() {
   list_dir(PLUGIN_DIR, names);
 
   for (const std::string &name : names)
-    if (plugin_extension(name, elf) && usable_plugin(PLUGIN_DIR + name))
+    if (plugin_extension(name) && usable_plugin(PLUGIN_DIR + name))
       catalogue[name] = PLUGIN_DIR + name;
 
   for (const std::string &path : found_plugins()) {
     const std::string name = base_name(path);
 
-    if (!catalogue.count(name) && plugin_extension(name, elf) &&
-        usable_plugin(path))
+    if (!catalogue.count(name) && plugin_extension(name) && usable_plugin(path))
       catalogue[name] = path;
   }
 
@@ -130,8 +136,12 @@ static bool plugin_path(const std::string &input, std::string &path,
     path = input;
   }
 
-  return path.size() < 512 && plugin_extension(path, elf) &&
-         usable_plugin(path);
+  if (path.size() >= 512 || !plugin_extension(path) || !usable_plugin(path))
+    return false;
+
+  elf = elf_plugin(path);
+
+  return true;
 }
 
 static bool sandbox_reaches(const std::string &path) {
@@ -146,7 +156,7 @@ static bool sandbox_reaches(const std::string &path) {
 }
 
 static std::string load_path(const std::string &path, bool elf) {
-  return elf || sandbox_reaches(path)
+  return elf || (sandbox_reaches(path) && !raw_module(path))
              ? path
              : plugin_root() + ".staged/" + base_name(path);
 }
@@ -160,20 +170,37 @@ static bool stage_plugin(const std::string &source, const std::string &target) {
   if (!image.data)
     return false;
 
+  std::vector<uint8_t> wrapped;
+  const uint8_t *data = image.data;
+  size_t size = image.size;
+
+  if (is_elf_header(data, size) && elf_is_module(data, size)) {
+    if (!elf_to_fself(data, size, wrapped)) {
+      hen_log(FAIL,
+              "[Plugin] %s is an unsigned module that could not be "
+              "wrapped as a SELF",
+              source.c_str());
+      return false;
+    }
+
+    data = wrapped.data();
+    size = wrapped.size();
+  }
+
   {
     MappedFile staged(target, 0);
 
-    if (staged.data && staged.size == image.size &&
-        !memcmp(staged.data, image.data, image.size))
+    if (staged.data && staged.size == size && !memcmp(staged.data, data, size))
       return true;
   }
 
   mkdir((plugin_root() + ".staged").c_str(), 0777);
 
-  bool copied = write_asset(target.c_str(), image.data, image.size);
+  bool copied = write_asset(target.c_str(), data, size);
 
-  hen_log(copied ? PASS : FAIL, "[Plugin] %s copied to %s: %s", source.c_str(),
-          target.c_str(), copied ? "ok" : "failed");
+  hen_log(copied ? PASS : FAIL, "[Plugin] %s %s to %s: %s", source.c_str(),
+          wrapped.empty() ? "copied" : "signed and copied", target.c_str(),
+          copied ? "ok" : "failed");
 
   return copied;
 }
@@ -291,6 +318,16 @@ bool settle_game(const process_info &game) {
   if ((now.flags & P_TRACED) && pt_detach(now.process_id, 0))
     hen_log(WARN, "[Plugins] PID %d is still traced: %s", now.process_id,
             strerror(errno));
+
+  const process_info after = refreshed(game);
+
+  if (after.process_id > 0 && !(after.flags & P_TRACED) &&
+      (after.state == SSTOP || (after.flags & P_STOPPED))) {
+    hen_log(WARN,
+            "[Plugins] PID %d was left stopped after the call; resuming it",
+            after.process_id);
+    kill(after.process_id, SIGCONT);
+  }
 
   return true;
 }
@@ -411,7 +448,7 @@ static bool switch_game_plugin(const process_info &process,
   log_plugin_call("unload", path, process.process_id, call);
   message = call.done ? "0" : plugin_error(call.failure, false);
 
-  if (!call.done && !settle_game(process))
+  if (!settle_game(process))
     message = "The game closed while the plugin was unloading";
 
   return call.done;
@@ -431,6 +468,35 @@ static std::string json_text(const std::string &json, const char *key) {
 
   return close == std::string::npos ? ""
                                     : json.substr(open + 1, close - open - 1);
+}
+
+static std::string json_title(const std::string &json) {
+  const std::string language = json_text(json, "defaultLanguage");
+  const std::string key = "\"" + language + "\"";
+
+  for (size_t at = language.empty() ? std::string::npos : json.find(key);
+       at != std::string::npos; at = json.find(key, at + key.size())) {
+    size_t next = json.find_first_not_of(" \t\r\n", at + key.size());
+
+    if (next == std::string::npos || json[next] != ':')
+      continue;
+
+    next = json.find_first_not_of(" \t\r\n", next + 1);
+
+    if (next == std::string::npos || json[next] != '{')
+      continue;
+
+    const size_t end = json.find('}', next);
+    const std::string name =
+        json_text(json.substr(next, end == std::string::npos ? std::string::npos
+                                                             : end - next + 1),
+                  "titleName");
+
+    if (!name.empty())
+      return name;
+  }
+
+  return json_text(json, "titleName");
 }
 
 static const std::vector<installed_title> &installed_titles() {
@@ -465,7 +531,7 @@ static const std::vector<installed_title> &installed_titles() {
     std::string name = sfo_text(read_text_file(meta + "param.sfo"), "TITLE");
 
     if (name.empty())
-      name = json_text(read_text_file(meta + "param.json"), "titleName");
+      name = json_title(read_text_file(meta + "param.json"));
 
     for (char &c : name)
       if ((unsigned char)c < 32)
@@ -506,10 +572,7 @@ std::string list_plugins() {
 
   for (const auto &[name, found] : plugin_catalogue()) {
     const std::string &path = found;
-    bool elf = false;
-
-    plugin_extension(name, elf);
-
+    const bool elf = elf_plugin(path);
     bool loaded = open && game_plugin_loaded(game, load_path(path, elf), elf);
     bool every = false;
     std::string titles;

@@ -104,6 +104,7 @@ std::string plugin_catalogue_copy();
 std::string cheat_catalogue_copy();
 std::string package_catalogue_copy();
 std::string package_queue_copy();
+unsigned package_catalogue_generation();
 unsigned cheat_catalogue_generation();
 void request_catalogue_refresh();
 void request_storage_refresh();
@@ -176,6 +177,7 @@ typedef struct {
 
 extern std::vector<pkg_file_ident> pkg_files;
 extern std::vector<pkg_file_ident> pkg_queue_rows;
+bool package_failed(const std::string &target);
 extern std::vector<pkg_file_ident> plugin_rule_rows;
 
 void patch_bundle_strings(unsigned char *buffer, int *size_ptr,
@@ -192,6 +194,7 @@ void generate_pkg_installer_xml(std::string &xml_string);
 void generate_pkg_queue_xml(std::string &xml_string);
 void generate_payloads_menu_xml(std::string &xml_string);
 void generate_payloads_xml(std::string &xml_string, bool auto_load);
+void generate_manager_payloads_xml(std::string &xml_string);
 void generate_plugins_xml(std::string &xml_string);
 void generate_cheats_xml(std::string &xml_string, bool shortcut);
 void generate_config_xml(std::string &xml_string);

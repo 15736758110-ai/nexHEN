@@ -65,7 +65,7 @@ static bool control(int requested, unsigned &target, unsigned &stock,
   int fd = open("/dev/icc_fan", FAN_OPEN_FLAGS);
 
   if (fd < 0) {
-    error = "Cannot open fan controller: " + std::string(strerror(errno));
+    error = "无法打开风扇控制器：" + std::string(strerror(errno));
     return false;
   }
 
@@ -73,7 +73,7 @@ static bool control(int requested, unsigned &target, unsigned &stock,
 
   if (ioctl(fd, FAN_GET_AUTOSERVO, current) ||
       !valid_target(current[FAN_TARGET_BYTE])) {
-    error = "Cannot read a valid fan temperature target";
+    error = "无法读取有效的风扇温度目标";
     close(fd);
     return false;
   }
@@ -82,7 +82,7 @@ static bool control(int requested, unsigned &target, unsigned &stock,
 
   if ((unsigned)config_number(settings, "fan.stock", 0) != stock &&
       !set_config_int("fan.stock", stock)) {
-    error = "Cannot save the original fan target";
+    error = "无法保存原始风扇目标";
     close(fd);
     return false;
   }
@@ -96,7 +96,7 @@ static bool control(int requested, unsigned &target, unsigned &stock,
   bool changed = current[FAN_TARGET_BYTE] != target;
 
   if (changed && !write_target(fd, current, target)) {
-    error = "Fan target write/readback failed";
+    error = "风扇目标写入/回读失败";
 
     if (!write_target(fd, current, current[FAN_TARGET_BYTE]))
       error += "; previous target could not be restored";
@@ -107,7 +107,7 @@ static bool control(int requested, unsigned &target, unsigned &stock,
   }
 
   if (saved != target && !set_config_int("fan.target", target)) {
-    error = "Cannot save fan target to config.ini";
+    error = "无法把风扇目标保存到 config.ini";
 
     if (changed && !write_target(fd, current, current[FAN_TARGET_BYTE]))
       error += "; previous target could not be restored";
@@ -118,10 +118,6 @@ static bool control(int requested, unsigned &target, unsigned &stock,
   }
 
   close(fd);
-
-  if (changed)
-    hen_log(PASS, "[Fan] Target %u C -> %u C; verified",
-            current[FAN_TARGET_BYTE], target);
 
   return true;
 }
@@ -140,7 +136,7 @@ static bool read_fan_setting(bool original, unsigned &value,
 
 bool set_fan_target(unsigned requested, std::string &error) {
   if (!valid_target(requested)) {
-    error = "Fan target must be 50-95 C";
+    error = "风扇温度目标必须在 50-95 ℃ 之间";
     return false;
   }
 

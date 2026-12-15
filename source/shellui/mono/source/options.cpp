@@ -62,7 +62,7 @@ static bool game_title(const std::string &id) {
 
 static void add_cheats_option(MonoObject *factory, MonoString *title) {
   MonoRoot label(
-      (MonoObject *)mono_string_new(Root_Domain, "★ " NAME_SYM " Cheats"));
+      (MonoObject *)mono_string_new(Root_Domain, "★ " NAME_SYM " 金手指"));
   MonoRoot uri((MonoObject *)mono_string_new(
       Root_Domain, "pssettings:play?mode=settings&function=nexhen_toolbox&"
                    "section=cheats"));
@@ -84,7 +84,7 @@ static void add_delete_update_option(MonoObject *factory, MonoString *title,
     if (!isalnum((unsigned char)c))
       return;
 
-  MonoRoot label((MonoObject *)mono_string_new(Root_Domain, "★ Delete Update"));
+  MonoRoot label((MonoObject *)mono_string_new(Root_Domain, "★ 删除更新"));
   MonoRoot uri((MonoObject *)mono_string_new(
       Root_Domain, ("appinst:pat-uninstall?titleid=" + id).c_str()));
 
@@ -159,26 +159,22 @@ void option_add_detour(MonoObject *factory, MonoString *label, uint64_t first,
 #ifdef __PROSPERO__
 
 static std::string option_title_id(const std::string &url) {
+  const size_t fragment = url.find('#');
+  const size_t end = std::min(fragment, url.size());
   for (const char *key : {"titleid=", "id="}) {
-    auto found = std::search(
-        url.begin(), url.end(), key, key + strlen(key),
-        [](char a, char b) { return tolower((unsigned char)a) == b; });
-
-    if (found == url.end() ||
-        (found != url.begin() && found[-1] != '?' && found[-1] != '&'))
-      continue;
-
-    std::string title(found + strlen(key), url.end());
-    title.resize(std::min(title.size(), title.find_first_of("&#")));
-
-    if (title.size() != 9)
-      continue;
-
-    for (char c : title)
-      if (!isalnum((unsigned char)c))
-        return {};
-
-    return title;
+    size_t at = url.find('?');
+    while (at < end) {
+      const size_t start = at + 1;
+      at = std::min(url.find('&', start), end);
+      const size_t n = strlen(key);
+      if (at - start != n + 9 ||
+          strncasecmp(url.data() + start, key, n) != 0)
+        continue;
+      std::string title = url.substr(start + n, 9);
+      if (std::all_of(title.begin(), title.end(),
+                      [](unsigned char c) { return isalnum(c); }))
+        return title;
+    }
   }
 
   return {};
@@ -287,14 +283,14 @@ void create_json_detour(MonoObject *inst, MonoObject *array, MonoString *id,
     MonoString *action = reinterpret_cast<MonoString *>(no_action.get());
     std::string suffix = "&titleid=" + folder_title;
 
-    add_option_entry(inst, array, "MENU_ID_FOLDER_EDIT", "★ Edit Folder",
+    add_option_entry(inst, array, "MENU_ID_FOLDER_EDIT", "★ 编辑文件夹",
                      std::string(NAME) + "?FolderEdit" + suffix, action,
                      nullptr, true);
 
-    add_option_entry(inst, array, "MENU_ID_FOLDER_RENAME", "★ Rename Folder",
+    add_option_entry(inst, array, "MENU_ID_FOLDER_RENAME", "★ 重命名文件夹",
                      std::string(NAME) + "?FolderRename" + suffix, action,
                      nullptr, true);
-    add_option_entry(inst, array, "MENU_ID_FOLDER_DELETE", "★ Delete Folder",
+    add_option_entry(inst, array, "MENU_ID_FOLDER_DELETE", "★ 删除文件夹",
                      std::string(NAME) + "?FolderDelete" + suffix, action,
                      nullptr, true);
 
@@ -311,11 +307,11 @@ void create_json_detour(MonoObject *inst, MonoObject *array, MonoString *id,
     MonoRoot action_root(reinterpret_cast<MonoObject *>(actionId));
 
     add_option_entry(inst, array, "MENU_ID_CHEATS",
-                     "★ " + std::string(NAME_SYM) + " Cheats",
+                     "★ " + std::string(NAME_SYM) + " 金手指",
                      std::string(NAME) + "?Cheats", actionId, subMenu, enable);
 
     if (!title.empty() && app_tid() != title) {
-      add_option_entry(inst, array, "MENU_ID_REMOVE_UPDATE", "★ Delete Update",
+      add_option_entry(inst, array, "MENU_ID_REMOVE_UPDATE", "★ 删除更新",
                        "psappinst:pat-uninstall?titleid=" + title, actionId,
                        subMenu, enable);
     }
@@ -323,7 +319,7 @@ void create_json_detour(MonoObject *inst, MonoObject *array, MonoString *id,
     if (!title.empty() && home_folders_active())
       for (const FolderOption &option : folder_options(title))
         add_option_entry(inst, array, option.id.c_str(), option.label,
-                         option.url, actionId, subMenu, enable);
+                         option.url, actionId, subMenu, true);
 
     return;
   }
@@ -333,7 +329,7 @@ void create_json_detour(MonoObject *inst, MonoObject *array, MonoString *id,
     MonoRoot array_root(array), sub_root(subMenu);
     MonoRoot action_root(reinterpret_cast<MonoObject *>(actionId));
 
-    add_option_entry(inst, array, "MENU_ID_GAME_HUB", "Go to Game Hub",
+    add_option_entry(inst, array, "MENU_ID_GAME_HUB", "前往游戏中心",
                      "psgamehub:main?titleId=" + title, actionId, subMenu,
                      enable);
   }

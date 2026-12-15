@@ -424,7 +424,7 @@ Reply package_install_all(const std::string &folder) {
   if (!found)
     return fail("No packages in that folder");
 
-  notify("Queued %u of %u packages", (unsigned)queued, (unsigned)found);
+  notify("已排队 %u 个，共 %u 个安装包", (unsigned)queued, (unsigned)found);
 
   return ok(std::to_string(queued) + " of " + std::to_string(found) +
             " queued");
@@ -448,11 +448,11 @@ Reply package_install(Request &request) {
   std::string name = base_name(target);
 
   if (queued && !already)
-    notify("Queued: %s", name.c_str());
+    notify("已排队：%s", name.c_str());
   else if (already)
-    notify("Already queued: %s", name.c_str());
+    notify("已在队列中：%s", name.c_str());
   else
-    notify("Could not queue: %s", name.c_str());
+    notify("无法加入队列：%s", name.c_str());
 
   return done(queued, message);
 }

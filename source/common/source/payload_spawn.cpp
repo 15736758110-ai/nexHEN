@@ -197,7 +197,75 @@ void *map_executable(size_t size) {
   return (void *)result;
 }
 
-static bool start_loader(pid_t previous_pid) {
+static pid_t other_daemon(pid_t parent) {
+  for (const process_info &process : proc_list())
+    if (process.process_id != parent && process.process_id != getpid() &&
+        (process.name == NAME " Daemon" || process.thread_name == NAME
+                                               " Daemon"))
+      return process.process_id;
+
+  return -1;
+}
+
+static pid_t fork_daemon_restarter(const std::vector<uint8_t> &daemon) {
+  const pid_t parent = getpid();
+  const pid_t child = fork();
+
+  if (child != 0)
+    return child;
+
+  for (int fd = 3; fd < 1024; ++fd)
+    close(fd);
+
+  sceKernelSetProcessName(NAME " Restarter");
+  setsid();
+  signal(SIGHUP, SIG_IGN);
+  signal(SIGTERM, SIG_IGN);
+  signal(SIGCHLD, SIG_DFL);
+
+  bool listening = false;
+
+  for (int i = 0; i < 300; ++i) {
+    usleep(100000);
+
+    if (!listening && port_open(ELFLDR_PORT))
+      listening = true;
+
+    const bool gone = kill(parent, 0) && errno == ESRCH;
+    const bool became_loader =
+        !gone && listening && find_proc_by_name("elfldr.elf") == parent;
+
+    if (!gone && !became_loader && i >= 150)
+      break;
+
+    if (!(gone || became_loader) || !listening)
+      continue;
+
+    pid_t other = other_daemon(parent);
+
+    if (other <= 0) {
+      usleep(1500000);
+      other = other_daemon(parent);
+    }
+
+    if (other > 0) {
+      hen_log(INFO, "[Boot] Restarter: daemon pid %d is already running",
+              (int)other);
+      break;
+    }
+
+    hen_log(INFO,
+            "[Boot] Restarter: the loader replaced pid %d; starting "
+            "the daemon again",
+            (int)parent);
+    relay_elf(daemon.data(), daemon.size());
+    break;
+  }
+
+  _exit(0);
+}
+
+static bool start_loader(pid_t previous_pid, bool respawn_daemon) {
   std::vector<uint8_t> bin;
 
   if (!read_payload(ASSETS_DIR "elfldr.bin", bin)) {
@@ -222,7 +290,24 @@ static bool start_loader(pid_t previous_pid) {
     return false;
   }
 
+  std::vector<uint8_t> daemon;
+  pid_t restarter = -1;
+
+  if (respawn_daemon && read_payload(ASSETS_DIR "daemon.elf", daemon))
+    restarter = fork_daemon_restarter(daemon);
+
   int result = reinterpret_cast<int (*)(void)>(mapping)();
+
+  if (restarter > 0) {
+    kill(restarter, SIGKILL);
+
+    for (int i = 0; i < 200; ++i)
+      if (waitpid(restarter, nullptr, WNOHANG) != 0 ||
+          (kill(restarter, 0) && errno == ESRCH))
+        break;
+      else
+        usleep(10000);
+  }
 
   int restored = sigaction(SIGCHLD, &previous, nullptr);
   pid_t spawned = find_proc_by_name("elfldr.elf");
@@ -240,7 +325,7 @@ static bool start_loader(pid_t previous_pid) {
   return true;
 }
 
-bool start_elfldr(bool restart) {
+bool start_elfldr(bool restart, bool respawn_daemon) {
   pid_t previous_pid = find_proc_by_name("elfldr.elf");
   int fd = connect_local(ELFLDR_PORT, 10);
 
@@ -270,7 +355,8 @@ bool start_elfldr(bool restart) {
             "the bundled one");
   }
 
-  return start_loader(previous_pid) && wait_for_loader(previous_pid, restart);
+  return start_loader(previous_pid, respawn_daemon) &&
+         wait_for_loader(previous_pid, restart);
 }
 
 bool revive_daemon() {

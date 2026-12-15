@@ -890,8 +890,7 @@ static bool entry_allowed(const process_info &game,
           "loaded at its entry; they load after start-up for this game until "
           "a plugin file changes",
           game.tid.c_str(), guard.quick);
-  notify("%s kept restarting with its plugins loaded at start-up; they now "
-         "load a moment later",
+  notify("%s 在开机即加载插件的情况下反复重启，现已改为稍后加载",
          game.tid.c_str());
 
   return false;

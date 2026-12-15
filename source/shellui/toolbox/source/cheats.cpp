@@ -144,8 +144,8 @@ void append_cheats(XMLDocument &doc, XMLElement *list) {
 
   if (!count && running)
     add_label(doc, list, "id_cheats_empty",
-              "No cheats cached for this game. Use Download Cheats below to "
-              "fetch them.",
+              "这个游戏还没有缓存的金手指。用下面的「下载金手指」来"
+              "获取它们。",
               true);
 
 #ifdef __PROSPERO__
@@ -171,8 +171,8 @@ bool step_cheat_tab(int direction) {
 std::string cheat_page_title() {
   std::string tid = running_title_id();
 
-  return tid.empty() ? std::string(NAME_SYM " Cheats")
-                     : NAME_SYM " Cheats - " + tid;
+  return tid.empty() ? std::string(NAME_SYM " 金手指")
+                     : NAME_SYM " 金手指 - " + tid;
 }
 
 #ifdef __ORBIS__

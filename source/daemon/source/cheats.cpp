@@ -1001,7 +1001,7 @@ bool toggle_cheat(size_t index) {
 
   if (tid != target_tid || target_pid <= 0 || kill(target_pid, 0) != 0) {
     hen_log(WARN, "[Cheats] %s is not mapped yet", tid.c_str());
-    notify("Is still reading %s, try again in a moment", tid.c_str());
+    notify("仍在读取 %s，请稍后再试", tid.c_str());
     return false;
   }
 
@@ -1031,7 +1031,7 @@ bool toggle_cheat(size_t index) {
       hen_log(FAIL, "[Cheats] No module base for %s, refusing to patch %s",
               entry.module.empty() ? "the executable" : entry.module.c_str(),
               entry.name.c_str());
-      notify("Could not locate %s in memory", tid.c_str());
+      notify("在内存中找不到 %s", tid.c_str());
       pt_detach(pid, 0);
 
       return false;
@@ -1221,12 +1221,12 @@ static void *cheat_download_thread(void *) {
 
   if (everything) {
     tid = "every title";
-    notify("Is downloading every %s cheat; this takes a few "
-           "minutes",
+    notify("正在下载 %s 的全部金手指，这需要几"
+           "分钟",
            name);
   } else if (no_game(tid)) {
     hen_log(WARN, "[Cheats] Download from %s needs a running game", name);
-    notify("Needs a game running to find its cheats");
+    notify("需要先运行游戏才能查找金手指");
     download_running = false;
     return nullptr;
   }
@@ -1242,16 +1242,16 @@ static void *cheat_download_thread(void *) {
     std::lock_guard<std::mutex> guard(cheat_lock);
 
     if (!everything && tid == loaded_tid && !usable && skipped_files)
-      notify("Found cheats for %s, but none for version %s", tid.c_str(),
+      notify("找到了 %s 的金手指，但没有 %s 版本的可用项", tid.c_str(),
              loaded_version.c_str());
     else
-      notify("Downloaded %d cheat file(s) for %s", taken, tid.c_str());
+      notify("已下载 %d 个 %s 的金手指文件", taken, tid.c_str());
   } else if (taken < 0) {
-    notify("Could not reach %s for cheats; check the "
+    notify("无法连接 %s 获取金手指，请检查"
            "network",
            name);
   } else {
-    notify("Found no %s cheats for %s", name, tid.c_str());
+    notify("没有找到 %s 的金手指：%s", name, tid.c_str());
   }
 
   hen_log(INFO, "[Cheats] Fetched %d file(s) for %s from %s", taken,

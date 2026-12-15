@@ -18,6 +18,7 @@ along with this program; see the file COPYING. If not, see
 
 #include "config.h"
 #include "log.h"
+#include "sdk_defs.h"
 #include "system_includes.h"
 
 #include "defs.h"
@@ -25,11 +26,6 @@ along with this program; see the file COPYING. If not, see
 #include "helpers.h"
 #include "overlay.h"
 #include "utilities.h"
-
-extern "C" {
-__attribute__((weak)) int sceLncUtilGetAppId(const char *title_id);
-__attribute__((weak)) int sceLncUtilKillApp(uint32_t app_id);
-}
 
 namespace {
 bool eject_disc() {

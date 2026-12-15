@@ -89,7 +89,7 @@ void daemon_idle() {
 bool restart_allowed(bool daemon, std::string &message) {
 #ifdef __ORBIS__
   if (!shellui_online || shellui_restarting || daemon_stopping) {
-    message = "ShellUI worker is unavailable or restarting";
+    message = "ShellUI 工作线程不可用或正在重启";
     return false;
   }
 
@@ -172,7 +172,7 @@ bool mount_drives(bool wanted, std::string &message) {
   if (!wanted) {
     int released = unmount_drives();
 
-    notify("Released %d drive(s)", released);
+    notify("已释放 %d 个驱动器", released);
     message = "Released " + std::to_string(released) + " drive(s)";
 
     return true;
@@ -181,16 +181,16 @@ bool mount_drives(bool wanted, std::string &message) {
   std::string tid = app_tid();
 
   if (tid == SHELLUI_TID) {
-    notify("Will mount drives when an app opens");
+    notify("打开应用时将挂载驱动器");
     message = "Drives will mount when an app opens";
     return true;
   }
 
   if (mount_drives_for_app(tid).empty()) {
-    notify("Found no drives to mount for %s", tid.c_str());
+    notify("没有找到 %s 可挂载的驱动器", tid.c_str());
     message = "No drives to mount for " + tid;
   } else {
-    notify("Mounted drives for %s", tid.c_str());
+    notify("已为 %s 挂载驱动器", tid.c_str());
     message = "Mounted drives for " + tid;
   }
 
@@ -235,7 +235,7 @@ bool apply_update(const char *path, std::string &message) {
             "[Update] Could not keep the update as " UPDATE_FILE ": errno=%d",
             errno);
 
-  notify("Starting the update...");
+  notify("正在开始更新...");
 
 #ifdef __PROSPERO__
   if (!port_open(ELFLDR_PORT)) {
@@ -362,7 +362,7 @@ static void *start_thread(void *) {
     sleep(10);
   }
 
-  notify("Could not reach the time server");
+  notify("无法连接时间服务器");
   return nullptr;
 }
 

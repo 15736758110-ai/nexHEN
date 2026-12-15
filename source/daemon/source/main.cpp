@@ -293,6 +293,10 @@ static void *shellui_thread(void *) {
 
 #ifdef __PROSPERO__
 
+static constexpr int SHELLUI_INJECT_ATTEMPTS = 3;
+static constexpr unsigned SHELLUI_INJECT_RETRY_DELAY = 5;
+static constexpr unsigned SHELLUI_READY_WAIT = 30;
+
 static void wait_for_drives(const std::string &tid, pid_t pid,
                             std::string &mounted_sandbox,
                             std::string &mounted_tid) {
@@ -542,6 +546,17 @@ static void note_worker(const process_info &shell, uint64_t fingerprint) {
   fclose(file);
 }
 
+static bool worker_started() {
+  for (unsigned waited = 0; waited < SHELLUI_READY_WAIT; ++waited) {
+    if (path_exists(SHELLUI_READY_MARKER))
+      return true;
+
+    sleep(1);
+  }
+
+  return path_exists(SHELLUI_READY_MARKER);
+}
+
 static void *shellui_thread(void *) {
   mkdir("/user/devbin", 0777);
   mkdir("/user/devlog", 0777);
@@ -557,6 +572,7 @@ static void *shellui_thread(void *) {
   process_info announced = restarted ? shell_process() : process_info{};
   long injected_at = 0;
   bool first = !restarted;
+  int failures = 0;
 
   while (true) {
     const process_info shell = shell_process();
@@ -568,6 +584,7 @@ static void *shellui_thread(void *) {
 
     if (!same_instance(shell, announced)) {
       announced = shell;
+      failures = 0;
 
       if (injected.process_id > 0) {
         const bool requested = shellui_restart_requested.exchange(false);
@@ -614,6 +631,8 @@ static void *shellui_thread(void *) {
 
     const pid_t shell_pid = find_proc_by_name("SceShellUI");
 
+    remove(SHELLUI_READY_MARKER);
+
     bool ok = loaded && !shellui_elf.empty() && shell_pid >= 0 &&
               inject_elf(shell_pid, shellui_elf.data(), shellui_elf.size(),
                          true, &image);
@@ -621,6 +640,24 @@ static void *shellui_thread(void *) {
     hen_log(INFO, "[ShellUI] %s SceShellUI pid %d",
             ok ? "Injected into" : "Could not inject into",
             (int)shell.process_id);
+
+    if (!ok && loaded && worker_started()) {
+      hen_log(WARN,
+              "[ShellUI] The worker started in SceShellUI pid %d even "
+              "though the injection reported a failure; keeping it",
+              (int)shell.process_id);
+      ok = true;
+    }
+
+    if (!ok && loaded && ++failures < SHELLUI_INJECT_ATTEMPTS) {
+      hen_log(WARN, "[ShellUI] Trying again in %us (attempt %d of %d)",
+              SHELLUI_INJECT_RETRY_DELAY, failures + 1,
+              SHELLUI_INJECT_ATTEMPTS);
+      sleep(SHELLUI_INJECT_RETRY_DELAY);
+      continue;
+    }
+
+    failures = 0;
 
     if (ok) {
       note_worker(shell, fingerprint);
@@ -687,8 +724,16 @@ int main() {
   signal(SIGINT, stop_daemon);
 
   IpcListeners listeners;
+  bool listening = false;
 
-  if (!ipc_listen(listeners)) {
+  for (int attempt = 0; attempt < 20 && !listening; ++attempt) {
+    if (attempt)
+      sleep(1);
+
+    listening = ipc_listen(listeners);
+  }
+
+  if (!listening) {
     LOG_PERROR("IPC bind");
     return 1;
   }
@@ -727,7 +772,18 @@ int main() {
   sceUserServiceInitialize(&param);
   sceNetCtlInit();
 
-  spawn_thread(shellui_thread);
+  if (!path_exists(DAEMON_RESTART_MARKER)) {
+    for (const char *key : {"debug.dump_rnps", "debug.log_regmgr"}) {
+      if (config_enabled(key) && !toggle_config(key, 0))
+        hen_log(INFO, "[Daemon] Turned %s off for this load", key);
+    }
+  }
+
+  if (config_enabled("debug.inject_shellui"))
+    spawn_thread(shellui_thread);
+  else
+    hen_log(INFO, "[Daemon] ShellUI injection is off (debug.inject_shellui)");
+
   spawn_thread(server_thread);
 
 #endif
@@ -772,7 +828,9 @@ int main() {
       if (daemon_payload_takeover && daemon_loader_reload) {
         std::vector<uint8_t> image;
 
-        bool handed_off = start_elfldr(true) &&
+        ipc_close(listeners);
+
+        bool handed_off = start_elfldr(true, true) &&
                           read_payload(ASSETS_DIR "daemon.elf", image) &&
                           relay_elf(image.data(), image.size());
 
@@ -784,6 +842,9 @@ int main() {
         daemon_stopping = false;
         daemon_payload_takeover = false;
         daemon_loader_reload = false;
+
+        while (!ipc_listen(listeners))
+          sleep(1);
 
         continue;
       }

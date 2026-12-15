@@ -47,6 +47,7 @@ constexpr LinkedPage linked_pages[] = {
     {"id_pkg_queue", "pkg_queue.xml"},
     {"id_payloads", "payloads.xml"},
     {"id_payload_list", "payload_list.xml"},
+    {"id_manager_payloads", "manager_payloads.xml"},
     {"id_auto_payloads", "auto_payloads.xml"},
     {"id_plugins", "plugins.xml"},
     {"id_cheats", "cheats.xml"},
@@ -88,9 +89,9 @@ std::string fan_reset_text() {
 #endif
 
   if (stock >= FAN_TARGET_MIN && stock <= FAN_TARGET_MAX)
-    return "Back to the stock " + std::to_string(stock) + " °C";
+    return "恢复出厂目标 " + std::to_string(stock) + " °C";
 
-  return "The stock target is not known yet";
+  return "出厂目标温度还未知";
 }
 
 std::string item_detail(const ToolboxItem &item) {
@@ -104,7 +105,7 @@ std::string item_detail(const ToolboxItem &item) {
     return text;
 
   if (is_toolbox_placeholder(item.id))
-    return std::string("Placeholder - ") + item.detail;
+    return std::string("占位项 - ") + item.detail;
 #endif
 
   return item.detail;
@@ -154,8 +155,8 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
     set_confirm(element, update_confirm_text);
 
   if (!strcmp(item.id, "id_dl_all_cheats"))
-    set_confirm(element, "Download every cheat? This can take a while, and "
-                         "it keeps going in the background.");
+    set_confirm(element, "下载全部金手指？这会花一些时间，而且 "
+                         "它会在后台一直进行下去。");
 
   if (!strcmp(item.type, "list_item"))
     element->SetAttribute("value", list_value++);
@@ -198,8 +199,10 @@ void append_page(XMLDocument &doc, XMLElement *list, const char *page) {
   if (!strcmp(page, "id_pkg_queue"))
     append_queue(doc, list);
 
-  if (!strcmp(page, "id_payload_list") || !strcmp(page, "id_auto_payloads"))
-    append_payloads(doc, list, !strcmp(page, "id_auto_payloads"));
+  if (!strcmp(page, "id_payload_list") || !strcmp(page, "id_auto_payloads") ||
+      !strcmp(page, "id_manager_payloads"))
+    append_payloads(doc, list, !strcmp(page, "id_auto_payloads"),
+                    !strcmp(page, "id_manager_payloads"));
 
 #ifdef __PROSPERO__
   const char *tracked = !strcmp(page, "id_config")                  ? "root"
@@ -210,6 +213,9 @@ void append_page(XMLDocument &doc, XMLElement *list, const char *page) {
 
   for (const ToolboxItem &item : toolbox_items) {
     if (strcmp(page, item.parent))
+      continue;
+
+    if (!strcmp(item.id, "id_manager_payloads") && !has_manager_payloads())
       continue;
 
     if (!strcmp(item.id, "id_nexhen_debug_settings") &&
@@ -332,8 +338,9 @@ std::string build_toolbox_xml() {
 bool toolbox_page_rows(const std::string &page, std::vector<ToolboxRow> &rows,
                        bool any_page) {
   static constexpr const char *dynamic[] = {
-      "id_payload_list", "id_auto_payloads", "id_plugins",
-      "id_cheats",       "id_pkg_installer", "id_pkg_queue"};
+      "id_payload_list", "id_manager_payloads", "id_auto_payloads",
+      "id_plugins",      "id_cheats",           "id_pkg_installer",
+      "id_pkg_queue"};
 
   const size_t source = strlen(kPackagePagePrefix);
   std::string xml;
@@ -473,6 +480,11 @@ void generate_payloads_xml(std::string &xml_string, bool auto_load) {
   const char *page = auto_load ? "id_auto_payloads" : "id_payload_list";
 
   build_page(xml_string, page, page, item_for(page).title);
+}
+
+void generate_manager_payloads_xml(std::string &xml_string) {
+  build_page(xml_string, "id_manager_payloads", "id_manager_payloads",
+             item_for("id_manager_payloads").title);
 }
 
 void generate_plugins_xml(std::string &xml_string) {

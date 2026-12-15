@@ -541,6 +541,9 @@ inline const char *payloads_settings_xml =
 inline const char *payload_list_settings_xml =
     "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.payload_list."
     "xml";
+inline const char *manager_payloads_settings_xml =
+    "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins."
+    "manager_payloads.xml";
 inline const char *auto_payloads_settings_xml =
     "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.auto_payloads."
     "xml";

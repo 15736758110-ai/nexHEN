@@ -81,7 +81,7 @@ std::mutex spaces_lock;
 std::map<std::string, char> title_spaces;
 std::string options_title;
 std::chrono::steady_clock::time_point options_time;
-bool menu_active = false;
+std::string active_menu_title;
 std::chrono::steady_clock::time_point menu_until;
 int rename_index = -1;
 std::chrono::steady_clock::time_point rename_time;
@@ -106,7 +106,7 @@ int keyboard_settle = 0;
 int keyboard_retries = 0;
 std::chrono::steady_clock::time_point keyboard_opened;
 std::string keyboard_text;
-std::string keyboard_title = "Rename Folder";
+std::string keyboard_title = "重命名文件夹";
 bool keyboard_search = false;
 std::mutex search_lock;
 std::string search_initial;
@@ -114,7 +114,7 @@ std::string search_result;
 int search_state = -1;
 
 bool valid_title(const std::string &id) {
-  if (id.size() != 9)
+  if (id.size() != 9 || id == "NPXS40071" || id == "NPXS40139")
     return false;
 
   for (char c : id)
@@ -251,7 +251,7 @@ void remove_title(std::vector<Folder> &folders, const std::string &title) {
 
 std::string next_name(const std::vector<Folder> &folders) {
   for (int n = 1;; n++) {
-    std::string name = "Folder " + std::to_string(n);
+    std::string name = "文件夹 " + std::to_string(n);
     bool used = false;
 
     for (const Folder &folder : folders)
@@ -695,34 +695,17 @@ void run_keyboard_request() {
   }
 
   if (keyboard_delay > 0) {
-    if (keyboard_delay == kNewFolderKeyboardFrames)
-      hen_log(INFO, "[Folders] [KbdDebug] Request seen, waiting %d frame(s)",
-              keyboard_delay);
-
     keyboard_delay--;
     return;
   }
 
   if (settings_page_open() && keyboard_waited < kKeyboardWaitFrames) {
-    if (!keyboard_waited)
-      hen_log(INFO,
-              "[Folders] [KbdDebug] Settings page still open, waiting "
-              "up to %d frame(s)",
-              kKeyboardWaitFrames);
-
     keyboard_waited++;
     keyboard_settle = 0;
     return;
   }
 
   if (keyboard_settle < kKeyboardSettleFrames) {
-    if (!keyboard_settle)
-      hen_log(INFO,
-              "[Folders] [KbdDebug] Settling %d frame(s), waited %d, settings "
-              "page %s",
-              kKeyboardSettleFrames, keyboard_waited,
-              settings_page_open() ? "open" : "closed");
-
     keyboard_settle++;
     return;
   }
@@ -737,19 +720,12 @@ void run_keyboard_request() {
   std::string creating = pending_folder_title();
   std::string initial;
 
-  hen_log(INFO,
-          "[Folders] [KbdDebug] Opening for folder %d of %lu (title \"%s\")",
-          creating.empty() ? index : -1, (unsigned long)names.size(),
-          keyboard_title.c_str());
-
   if (!creating.empty()) {
     std::lock_guard<std::mutex> guard(folders_lock);
     initial = next_name(load_folders());
   } else if (index >= 0 && (size_t)index < names.size()) {
     initial = names[index];
   } else {
-    hen_log(WARN, "[Folders] [KbdDebug] No folder to name, the rename window "
-                  "ran out or the index is stale");
     return;
   }
 
@@ -799,9 +775,6 @@ void run_keyboard_events() {
 
     if (!next_keyboard_event(queue, id, text, has_text))
       break;
-
-    hen_log(INFO, "[Folders] [KbdDebug] Event %u%s%s", id,
-            has_text ? ", text " : "", has_text ? text.c_str() : "");
 
     switch (id) {
     case kImeConfirmPreedit:
@@ -912,7 +885,7 @@ void run_go_home() {
       pthread_detach(thread);
   }
 
-  if (!go_home || !bootHelper_orig)
+  if (!go_home || !boot_available())
     return;
 
   go_home = false;
@@ -923,8 +896,8 @@ void run_go_home() {
       reinterpret_cast<MonoObject *>(mono_string_new(Root_Domain, "")));
 
   if (home.get() && none.get())
-    bootHelper_orig(reinterpret_cast<MonoString *>(home.get()), 0,
-                    reinterpret_cast<MonoString *>(none.get()));
+    boot_uri(reinterpret_cast<MonoString *>(home.get()), 0,
+             reinterpret_cast<MonoString *>(none.get()));
 }
 }
 
@@ -944,7 +917,7 @@ std::vector<FolderOption> folder_options(const std::string &title) {
     hen_log(INFO, "[Folders] Options for %s: it is in %s, offering Remove",
             title.c_str(), folders[current].name.c_str());
     options.push_back({"MENU_ID_FOLDER_REMOVE",
-                       "★ Remove from " + folders[current].name,
+                       "★ 从「" + folders[current].name + "」中移除",
                        prefix + "Remove" + suffix});
     return options;
   }
@@ -952,7 +925,7 @@ std::vector<FolderOption> folder_options(const std::string &title) {
   hen_log(INFO, "[Folders] Options for %s: in no folder, offering Add (%s)",
           title.c_str(), describe_folders(folders).c_str());
   options.push_back(
-      {"MENU_ID_FOLDER_PICK", "★ Add to Folder", prefix + "Pick" + suffix});
+      {"MENU_ID_FOLDER_PICK", "★ 加入文件夹", prefix + "Pick" + suffix});
 
   return options;
 }
@@ -1018,7 +991,7 @@ FolderUri handle_folder_uri(const std::string &uri) {
     keyboard_request = true;
     keyboard_retries = 0;
     keyboard_delay = 0;
-    keyboard_title = "Rename Folder";
+    keyboard_title = "重命名文件夹";
     keyboard_search = false;
 
     return FolderUri::OpenRename;
@@ -1240,6 +1213,7 @@ void remember_folder_options(const std::string &title) {
 
   std::lock_guard<std::mutex> guard(folders_lock);
 
+  active_menu_title.clear();
   options_title = title;
   options_time = std::chrono::steady_clock::now();
 }
@@ -1249,10 +1223,11 @@ FolderMenuStep folder_menu_step(const std::string &title,
   std::lock_guard<std::mutex> guard(folders_lock);
   auto now = std::chrono::steady_clock::now();
 
-  if (menu_active && now < menu_until)
+  if (!active_menu_title.empty() && now < menu_until &&
+      (title.empty() || title == active_menu_title))
     return FolderMenuStep::Drop;
 
-  menu_active = false;
+  active_menu_title.clear();
 
   if (options_title.empty())
     return FolderMenuStep::None;
@@ -1273,8 +1248,7 @@ FolderMenuStep folder_menu_step(const std::string &title,
   if (folder_title)
     *folder_title = options_title;
 
-  options_title.clear();
-  menu_active = true;
+  active_menu_title.swap(options_title);
   menu_until = now + kMenuBuildWindow;
 
   return FolderMenuStep::Start;
@@ -1315,7 +1289,7 @@ void pick_new_folder() {
   keyboard_request = true;
   keyboard_retries = 0;
   keyboard_delay = kNewFolderKeyboardFrames;
-  keyboard_title = "Folder Name";
+  keyboard_title = "文件夹名称";
   keyboard_search = false;
 
   close_pages = 1;

@@ -33,15 +33,16 @@ The ★ nexHEN Toolbox lives in the system Settings and the quick menu. On PS4 t
 
 - **Package Installer**: every package found, grouped by where it is ([where nexHEN looks](configuration.md#where-nexhen-looks-for-files))
   - **Install All**: installs every package in that group
-  - Each package: press to install or queue it; its row shows Queued, Installing with progress, Paused, Installed (press to install again) or Install failed (press to retry)
+  - Each package: press to install or queue it; its row shows Queued, Installing with progress, Paused, Installed or Install failed; press a finished one to install it again
   - The address to upload a package or add a link from a browser
   - **Installation Queue**: waiting, installing and finished packages
     - **Clear Queue**: removes every entry and cancels the one installing
-    - Each entry: remove it with Square
+    - Each entry: press a failed one to retry it; remove it with Square
 - **Payloads**
-  - **Installed Payloads**: every payload found; press one to start or stop it
+  - **Installed Payloads**: every payload found outside Payload Manager's folders; press one to start or stop it
+  - **Payload Manager** (PS5): payloads installed with Payload Manager, from `/data/pldmgr/payloads`; shown only when there are any
   - **Load at Startup**: press a payload to load it whenever nexHEN loads; reorder with L1 and R1
-- **Plugins**: every plugin found; press one to load or unload it in the running game
+- **Plugins**: every plugin found; press one to load or unload it in the running game. ELF plugins stay loaded until the game closes
   - **Plugin Autoload**: pick **Every title** or an installed game, then press a plugin to load it by itself when that title starts
 - **Cheats**: the cheats for the running game; press one to turn it on or off, switch cheat files with L1 and R1
   - **Cheat Source**: etaHEN, GoldHEN or OnionHEN (the HEN Cheats Collection). The PS4 skips PS5 titles; the PS5 gets cheats for both consoles
@@ -52,6 +53,7 @@ The ★ nexHEN Toolbox lives in the system Settings and the quick menu. On PS4 t
 - **Update nexHEN**: downloads `nexHEN-PS4.elf` or `nexHEN-PS5.elf` from the latest GitHub release and loads it only when its version and build are newer than the running one (needs the ELF Loader on)
   - Once per boot nexHEN checks the latest release in the background and shows a notification when it is newer than the running one
   - The download is kept as `/data/nexHEN/latest.elf`. Each time nexHEN loads, it starts that file instead if it is newer, and deletes it if it is older, so a build you send yourself is never replaced by a stale one
+  - To boot the build you send even when `latest.elf` is newer, set [`load_latest`](configuration.md#generaldebug) to `false`
 - **About**: version and build
   - **Credits**, **Testers**, **References**
   - **Support**: QR codes to donate, report issues and join the Discord
@@ -125,3 +127,6 @@ Both take Off, Hold Share / Create or Tap Share / Create; PS4 also has Double-ta
 | Close Running App | Closes the app in the foreground |
 | Reload ShellUI | Reloads ShellUI with nexHEN in it |
 | Restart Daemon | Restarts nexHEN while keeping service payloads running |
+| Load into ShellUI | Off leaves ShellUI stock from the next load, without the toolbox; turn it back on in `config.ini` |
+| Dump System UI Bundles | **PS5:** saves each system UI bundle to `/data/nexHEN/dumps/` as it loads; off again the next time nexHEN loads |
+| Log Registry Reads | **PS5:** logs every registry key ShellUI reads; off again the next time nexHEN loads |

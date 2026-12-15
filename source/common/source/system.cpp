@@ -494,7 +494,7 @@ int notify(const char *format, ...) {
   clock_gettime(CLOCK_REALTIME, &now);
 
   for (int later = 0; later < 2; ++later) {
-    const time_t at = now.tv_sec + later * 30;
+    const time_t at = now.tv_sec + later * 300;
     struct tm parts {};
 
     gmtime_r(&at, &parts);
@@ -554,7 +554,7 @@ int notify(const char *format, ...) {
 #endif
 }
 
-static void *sce_dlsym(int handle, const char *symbol) {
+static void *sce_dlsym(int handle, const char *symbol, bool warn = true) {
   void *found = nullptr;
   int result = sceKernelDlsym(handle, symbol, &found);
 
@@ -567,11 +567,22 @@ static void *sce_dlsym(int handle, const char *symbol) {
 
   found = (void *)kernel_dynlib_resolve(getpid(), (uint32_t)handle, nid);
 
-  if (!found)
+  if (!found && warn)
     hen_log(WARN, "[LaunchUri] %s did not resolve (dlsym %#x, NID %s)", symbol,
             result, nid);
 
   return found;
+}
+
+void *resolve_sdk_export(int handle, const char *name,
+                         const char *required_by) {
+  void *address = handle >= 0 ? sce_dlsym(handle, name, false) : nullptr;
+  for (int other = 1; !address && other < 200; ++other)
+    sceKernelDlsym(other, name, &address);
+
+  if (!address && required_by)
+    hen_log(FAIL, "[%s] %s is missing", required_by, name);
+  return address;
 }
 
 int launch_by_uri(const char *uri) {

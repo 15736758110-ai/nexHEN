@@ -513,18 +513,6 @@ along with this program; see the file COPYING. If not, see
             return wanted[a.titleId] - wanted[b.titleId];
           });
 
-        for (var i = 0; i < out.length; i++)
-          if (typeof out[i].titleId === "string" &&
-              TITLE_ID.test(out[i].titleId) &&
-              !FOLDER_ID.test(out[i].titleId) &&
-              typeof out[i].deeplinkUri === "string") {
-            out[i] = NX.copy(out[i]);
-            out[i].deeplinkUri = LAUNCH_URI + out[i].titleId;
-
-            if (typeof out[i].hubAppUri === "string")
-              out[i].hubAppUri = LAUNCH_URI + out[i].titleId;
-          }
-
         if (out.length) {
           var uris = [];
 
@@ -533,9 +521,22 @@ along with this program; see the file COPYING. If not, see
                 out[0][key].indexOf(":") > 0 && out[0][key].length < 200)
               uris.push(key + "=" + out[0][key]);
 
-          once("launch", "folder tiles open the title directly; row " +
+          once("launch", "folder tiles open games directly; first row " +
                              uris.join(" | "));
         }
+
+        for (var i = 0; i < out.length; i++)
+          if (typeof out[i].titleId === "string" &&
+              TITLE_ID.test(out[i].titleId) &&
+              !FOLDER_ID.test(out[i].titleId) &&
+              typeof out[i].deeplinkUri === "string" &&
+              out[i].deeplinkUri.indexOf(STORE_HUB) === 0) {
+            out[i] = NX.copy(out[i]);
+            out[i].deeplinkUri = LAUNCH_URI + out[i].titleId;
+
+            if (typeof out[i].hubAppUri === "string")
+              out[i].hubAppUri = LAUNCH_URI + out[i].titleId;
+          }
 
         return out;
       }, function (e) {

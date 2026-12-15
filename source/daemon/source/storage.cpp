@@ -41,7 +41,7 @@ std::string file_extension(const std::string &name) {
 }
 
 #ifdef __ORBIS__
-static constexpr const char *payload_extensions[] = {".elf", ".bin"};
+static constexpr const char *payload_extensions[] = {".elf", ".self", ".bin"};
 #endif
 
 #ifdef __PROSPERO__
@@ -100,6 +100,39 @@ std::vector<std::string> storage_folders(const char *name) {
   return folders;
 }
 
+static std::vector<std::string> nested_storage_folders(const char *name) {
+  std::vector<std::string> folders = storage_folders(name);
+  std::vector<std::string> roots = {trimmed_folder(DATA_DIR)};
+
+  for (const char *family : {"/mnt/usb", "/mnt/ext"})
+    for (int index = 0; index < 8; index++)
+      roots.push_back(family + std::to_string(index));
+
+  for (const std::string &root : roots) {
+    DIR *dir = opendir(root.c_str());
+
+    if (!dir)
+      continue;
+
+    while (dirent *entry = readdir(dir)) {
+      if (entry->d_name[0] == '.' || entry->d_name[0] == '$' ||
+          (entry->d_type != DT_DIR && entry->d_type != DT_UNKNOWN))
+        continue;
+
+      const std::string folder = root + '/' + entry->d_name + '/' + name;
+      struct stat st {};
+
+      if (std::find(folders.begin(), folders.end(), folder) == folders.end() &&
+          !stat(folder.c_str(), &st) && S_ISDIR(st.st_mode))
+        folders.push_back(folder);
+    }
+
+    closedir(dir);
+  }
+
+  return folders;
+}
+
 static void walk_storage(const std::string &folder, StorageKind kind,
                          StorageWalk &walk) {
   DIR *dir = opendir(folder.c_str());
@@ -152,8 +185,7 @@ static void walk_storage(const std::string &folder, StorageKind kind,
       if (extension == ".prx" || extension == ".sprx" || extension == ".elf" ||
           extension == ".self")
         files = &walk.found.plugins;
-    } else if (payload_extension(extension) && strcasecmp(name, "eboot.bin") &&
-               strcasecmp(name, "payload.bin")) {
+    } else if (payload_extension(extension) && strcasecmp(name, "eboot.bin")) {
       files = &walk.found.payloads;
     }
 
@@ -236,14 +268,14 @@ void rescan_storage(bool limited) {
     for (int index = 0; index < 8; index++)
       walk_storage(family + std::to_string(index), storage_packages, walk);
 
-  for (const std::string &folder : storage_folders("payloads"))
+  for (const std::string &folder : nested_storage_folders("payloads"))
     walk_storage(folder, storage_payloads, walk);
 
 #ifdef __PROSPERO__
   walk_payload_manager(walk);
 #endif
 
-  for (const std::string &folder : storage_folders("plugins"))
+  for (const std::string &folder : nested_storage_folders("plugins"))
     walk_storage(folder, storage_plugins, walk);
 
   bool changed = dropped || !walk.complete;

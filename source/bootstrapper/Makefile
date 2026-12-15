@@ -208,9 +208,9 @@ $(BIN_LOADER): $(LOADER_ELF) $(XZ_PACKER)
 	@mkdir -p $(GEN)
 	python3 $(XZ_PACKER) $(LOADER_ELF) $@ loader
 
-$(BIN_STUB_OBJ)/bootstrap_bin_xz.o: $(STUB)/source/bootstrap_bin_xz.c $(XZ_HEADER) $(HDR)/elf_exec.h $(BIN_PACK) $(BIN_LOADER) $(SHAREDINC)/globals.h $(XZ_CONFIG)/xz_config.h
+$(BIN_STUB_OBJ)/bootstrap_bin_xz.o: $(STUB)/source/bootstrap_bin_xz.c ../common/source/version.cpp $(XZ_HEADER) $(HDR)/elf_exec.h $(BIN_PACK) $(BIN_LOADER) $(SHAREDINC)/globals.h $(XZ_CONFIG)/xz_config.h
 	@mkdir -p $(BIN_STUB_OBJ)
-	$(CC) $(BIN_FLAGS) -Wall -Werror -I$(GEN) -c $< -o $@
+	$(CC) $(BIN_FLAGS) -DHEN_VERSION='"$(HEN_VERSION)"' -DHEN_BUILD='"$(HEN_BUILD)"' -Wall -Werror -I$(GEN) -c $< -o $@
 
 $(BIN_STUB_OBJ)/%.o: $(XZ_SRC)/%.c $(XZ_CONFIG)/xz_config.h
 	@mkdir -p $(BIN_STUB_OBJ)

@@ -176,7 +176,7 @@ void start_settings_detour(MonoObject *instance) {
 unsigned ps_plus_text_hook;
 static uint32_t ps_plus_panel;
 static constexpr const char *ps_plus_caption =
-    "Payloads, plugins, cheats, packages and settings";
+    "Payload、插件、金手指、安装包与设置";
 
 static void
 collect_labels(MonoObject *widget,
@@ -222,7 +222,7 @@ void refresh_ps_plus_caption() {
 
   for (auto &label : labels) {
     if (label.second == ps_plus_caption ||
-        label.second.find(" Toolbox") != std::string::npos)
+        label.second.find(" 工具箱") != std::string::npos)
       continue;
 
     static bool logged;
@@ -272,6 +272,7 @@ static bool is_pkg_installer = false;
 static bool is_pkg_queue = false;
 static bool is_payloads_settings = false;
 static bool is_payload_list_settings = false;
+static bool is_manager_payloads_settings = false;
 static bool is_auto_payloads_settings = false;
 static bool is_plugins_settings = false;
 static bool is_cheats_settings = false;
@@ -308,8 +309,6 @@ std::map<std::string, std::string> served_page_xml;
 std::string pending_focus;
 MonoMethod *set_value_method = nullptr;
 
-static void sync_elfldr_setting();
-
 MonoClass *settings_class(const char *name) {
   static MonoImage *leg_img = nullptr;
 
@@ -331,9 +330,9 @@ MonoClass *settings_class(const char *name) {
 bool our_settings_page() {
   return is_debug_settings || is_pkg_installer || is_pkg_queue ||
          is_payloads_settings || is_payload_list_settings ||
-         is_auto_payloads_settings || is_plugins_settings ||
-         is_cheats_settings || is_config_settings || is_overlay_order ||
-         is_folder_sort || !pkg_source_page.empty() ||
+         is_manager_payloads_settings || is_auto_payloads_settings ||
+         is_plugins_settings || is_cheats_settings || is_config_settings ||
+         is_overlay_order || is_folder_sort || !pkg_source_page.empty() ||
          !plugin_auto_page.empty();
 }
 
@@ -385,6 +384,8 @@ uint64_t manifest_stream_detour(uint64_t Instance, MonoString *FileName) {
   is_payloads_settings = resource_is(resourceName, payloads_settings_xml);
   is_payload_list_settings =
       resource_is(resourceName, payload_list_settings_xml);
+  is_manager_payloads_settings =
+      resource_is(resourceName, manager_payloads_settings_xml);
   is_auto_payloads_settings =
       resource_is(resourceName, auto_payloads_settings_xml);
   is_plugins_settings = resource_is(resourceName, plugins_settings_xml);
@@ -400,6 +401,8 @@ uint64_t manifest_stream_detour(uint64_t Instance, MonoString *FileName) {
 
   if (is_payload_list_settings)
     open_page = "payload_list";
+  else if (is_manager_payloads_settings)
+    open_page = "manager_payloads";
   else if (is_auto_payloads_settings)
     open_page = "auto_payloads";
   else if (is_plugins_settings)
@@ -428,7 +431,6 @@ uint64_t manifest_stream_detour(uint64_t Instance, MonoString *FileName) {
   }
 
   rescan_storage_for(open_page);
-  sync_elfldr_setting();
 
   if (cheats_shortcut && is_debug_settings && !is_toolbox_entry) {
     is_debug_settings = false;
@@ -507,6 +509,8 @@ uint64_t manifest_stream_detour(uint64_t Instance, MonoString *FileName) {
     generate_payloads_menu_xml(new_xml_string);
   else if (is_payload_list_settings)
     generate_payloads_xml(new_xml_string, false);
+  else if (is_manager_payloads_settings)
+    generate_manager_payloads_xml(new_xml_string);
   else if (is_auto_payloads_settings)
     generate_payloads_xml(new_xml_string, true);
   else if (is_plugins_settings)
@@ -684,7 +688,7 @@ bool close_settings_page() {
 }
 
 static void open_folder_page(const char *page) {
-  if (!bootHelper_orig)
+  if (!boot_available())
     return;
 
   toolbox_page = page;
@@ -697,15 +701,15 @@ static void open_folder_page(const char *page) {
       reinterpret_cast<MonoObject *>(mono_string_new(Root_Domain, "")));
 
   if (uri.get() && none.get())
-    bootHelper_orig(reinterpret_cast<MonoString *>(uri.get()), 0,
-                    reinterpret_cast<MonoString *>(none.get()));
+    boot_uri(reinterpret_cast<MonoString *>(uri.get()), 0,
+             reinterpret_cast<MonoString *>(none.get()));
 }
 
-bool boot_helper_detour(MonoString *uri, int opt,
-                        MonoString *titleIdForBootAction) {
+static bool route_boot(MonoString *uri, int opt,
+                       MonoString *titleIdForBootAction) {
   if (uri && Mono_to_String(uri).find("nexhenClose=1") != std::string::npos) {
     if (!ipc_send(EXIT_APP, {}))
-      notify("There is no running app to close");
+      notify("没有正在运行的应用可关闭");
 
     return true;
   }
@@ -728,25 +732,26 @@ bool boot_helper_detour(MonoString *uri, int opt,
   if (handle_uri_boot_common(uri)) {
     const char *redirect = debug_settings_boot_uri();
 
-    return bootHelper_orig(mono_string_new(Root_Domain, redirect), opt,
-                           titleIdForBootAction);
+    return boot_uri(mono_string_new(Root_Domain, redirect), opt,
+                    titleIdForBootAction);
   }
 
-  return bootHelper_orig(uri, opt, titleIdForBootAction);
+  return boot_uri(uri, opt, titleIdForBootAction);
 }
 
-static void sync_elfldr_setting() {
-  if (config_enabled("services.elfldr") || !port_open(ELFLDR_PORT))
-    return;
+bool boot_helper_detour(MonoString *uri, int opt,
+                        MonoString *titleIdForBootAction) {
+  return route_boot(uri, opt, titleIdForBootAction);
+}
 
-  bool saved = false;
-
-  set_config_bool("services.elfldr", true, saved);
+bool boot_helper_old_detour(MonoString *uri, int opt) {
+  return route_boot(uri, opt, nullptr);
 }
 
 void rescan_storage_for(const std::string &page) {
   if (page == "pkg" || page.starts_with(kPackageSourceFile) ||
-      page == "payload_list" || page == "auto_payloads" || page == "plugins" ||
+      page == "payload_list" || page == "manager_payloads" ||
+      page == "auto_payloads" || page == "plugins" ||
       page.starts_with(kPluginAutoFile))
     ipc_send(LIST, {(int32_t)LIST_PKGS, true});
 }

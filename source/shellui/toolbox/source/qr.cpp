@@ -41,9 +41,9 @@ struct QrCode {
 };
 
 constexpr QrCode qr_codes[] = {
-    {"qr_donate.png", "Send a donation", 125.0f},
-    {"qr_issues.png", "Report an issue", 125.0f},
-    {"qr_discord.png", "Join the Discord", 125.0f},
+    {"qr_donate.png", "赞助支持", 125.0f},
+    {"qr_issues.png", "反馈问题", 125.0f},
+    {"qr_discord.png", "加入 Discord", 125.0f},
 };
 
 constexpr unsigned qr_count = sizeof(qr_codes) / sizeof(qr_codes[0]);
@@ -66,24 +66,7 @@ constexpr float kScale = 2.4f;
 constexpr float kCodeY = 230.0f;
 constexpr float kTitleY = 176.0f;
 constexpr float kTitleSize = 34.0f;
-constexpr float kTitleUnit = 13.4f;
-#endif
-
-#ifdef __PROSPERO__
-float title_width(const char *text) {
-  float units = 0.0f;
-
-  for (; *text; ++text) {
-    if (strchr("iltfrjI ", *text))
-      units += 0.6f;
-    else if (strchr("mwMW", *text))
-      units += 1.5f;
-    else
-      units += 1.0f;
-  }
-
-  return units * kTitleUnit;
-}
+constexpr float kTitleWidth = 440.0f;
 #endif
 }
 
@@ -131,23 +114,25 @@ bool create_qr_row(MonoObject *element, const std::string &id) {
     MonoRoot title(create_label(title_id.c_str(), center - kTitleWidth / 2,
                                 kTitleY, qr_codes[i].title, font, 1, 0, 1.0f,
                                 1.0f, 1.0f, 1.0f));
+#endif
+#ifdef __PROSPERO__
+    MonoRoot title(create_label_ui3(title_id.c_str(), center - kTitleWidth / 2,
+                                    kTitleY, qr_codes[i].title, font, 1.0f,
+                                    1.0f, 1.0f, 1.0f));
+#endif
 
     if (title.get()) {
       MonoClass *klass = mono_object_get_class(title.get());
 
       Set_Property(klass, title.get(), "FitWidthToText", false);
       Set_Property(klass, title.get(), "Width", kTitleWidth);
+      Set_Property(klass, title.get(), "HorizontalAlignment", 1);
     }
-#endif
-#ifdef __PROSPERO__
-    float x = center - title_width(qr_codes[i].title) / 2;
-    MonoRoot title(create_label_ui3(title_id.c_str(), x, kTitleY,
-                                    qr_codes[i].title, font, 1.0f, 1.0f, 1.0f,
-                                    1.0f));
-#endif
 
-    if (!title.get() || !widget_append_child(root, title.get()))
+    if (!title.get() || !widget_append_child(root, title.get())) {
       hen_log(WARN, "[Qr] Title %u could not be drawn", i);
+      continue;
+    }
   }
 
   if (!complete)

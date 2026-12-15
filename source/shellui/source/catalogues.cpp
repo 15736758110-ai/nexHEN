@@ -42,7 +42,11 @@ static char plugin_catalogue[131072];
 static char package_catalogue[65536], package_queue[65536];
 static char package_request[1024];
 static unsigned package_lock, package_pending, package_refresh = 1;
-static unsigned package_rescan;
+static unsigned package_rescan, package_generation;
+
+unsigned package_catalogue_generation() {
+  return __atomic_load_n(&package_generation, __ATOMIC_ACQUIRE);
+}
 
 static struct PayloadRequest {
   char name[256];
@@ -478,9 +482,12 @@ void update_payloads() {
 
       if (ok && response.size() < sizeof(package_catalogue) &&
           !__atomic_exchange_n(&catalogue_lock, 1, __ATOMIC_ACQUIRE)) {
+        const bool changed = kind == LIST_PKGS && response != package_catalogue;
         memcpy(kind == LIST_PKGS ? package_catalogue : package_queue,
                response.c_str(), response.size() + 1);
         __atomic_store_n(&catalogue_lock, 0, __ATOMIC_RELEASE);
+        if (changed)
+          __atomic_add_fetch(&package_generation, 1, __ATOMIC_RELEASE);
       }
     }
   }

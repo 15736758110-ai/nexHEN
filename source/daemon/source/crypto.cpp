@@ -211,7 +211,7 @@ static void sha256_block(uint32_t state[8], const uint8_t *block) {
     state[i] += v[i];
 }
 
-std::string sha256_hex(const uint8_t *data, size_t size) {
+void sha256_digest(const uint8_t *data, size_t size, uint8_t digest[32]) {
   uint32_t state[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
   size_t done = 0;
@@ -236,10 +236,18 @@ std::string sha256_hex(const uint8_t *data, size_t size) {
   for (size_t at = 0; at < tail_size; at += 64)
     sha256_block(state, tail + at);
 
+  for (int i = 0; i < 32; i++)
+    digest[i] = (uint8_t)(state[i / 4] >> (24 - 8 * (i % 4)));
+}
+
+std::string sha256_hex(const uint8_t *data, size_t size) {
+  uint8_t digest[32];
   char text[65];
 
-  for (int i = 0; i < 8; i++)
-    snprintf(text + i * 8, sizeof(text) - i * 8, "%08x", state[i]);
+  sha256_digest(data, size, digest);
+
+  for (int i = 0; i < 32; i++)
+    snprintf(text + i * 2, sizeof(text) - i * 2, "%02x", digest[i]);
 
   return text;
 }

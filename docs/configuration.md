@@ -47,11 +47,15 @@ Payloads, plugins and packages are found in several places, so you can keep them
 
 | Kind | Folders searched, in order | Files |
 | --- | --- | --- |
-| Payloads | `/data/nexHEN/payloads`, `/data/nexHEN/plugins`, `/data/payloads`, `payloads` on each drive | PS4: `.elf`, `.bin` · PS5: `.elf`, `.self` |
+| Payloads | `/data/nexHEN/payloads`, `/data/nexHEN/plugins`, `/data/payloads`, `payloads` on each drive | PS4: `.elf`, `.self`, `.bin` · PS5: `.elf`, `.self` |
 | Plugins | `/data/nexHEN/plugins`, `/data/plugins`, `plugins` on each drive | `.prx`, `.sprx`, `.elf`, `.self` |
 | Packages | `/data/nexHEN/pkgs`, `/data/pkgs`, the root of each drive and `pkgs` on each drive | `.pkg` |
 
-"Each drive" means `/mnt/usb0` to `/mnt/usb7` and `/mnt/ext0` to `/mnt/ext7`. Each drive gets its own page in the Package Installer, listing packages from its root and its `pkgs` folder. `payload.bin` and `eboot.bin` are never listed as payloads.
+"Each drive" means `/mnt/usb0` to `/mnt/usb7` and `/mnt/ext0` to `/mnt/ext7`. Each drive gets its own page in the Package Installer, listing packages from its root and its `pkgs` folder. `eboot.bin` is never listed as a payload, and neither is nexHEN's own `payload.bin`; any other `payload.bin` is.
+
+A `payloads` or `plugins` folder one level down in `/data` or on a drive is searched too, so `/data/GoldHEN/plugins`, `/data/etaHEN/payloads` or `/mnt/usb0/mystuff/plugins` are all found. These are found when a payload or plugin page opens, after the folders in the table. Only the files directly in each folder are listed, not its subfolders.
+
+SELF payloads are handed to the ELF Loader as they are, so it must be on to start them. **PS4:** an ELF that needs no system libraries, such as one built with [PS4-Kernel-SDK](https://github.com/Prefixmodz/PS4-Kernel-SDK), is run like a BIN payload, with its pointers fixed up for wherever it is loaded. A plugin is loaded by what is inside the file, whatever its extension: a PRX, SPRX or SELF module is loaded by the game, and an unsigned module is signed as a fake SELF for firmware 3.50 first. A plain ELF, such as one built with the payload SDK or [PS4-CleanELF](https://github.com/iprintln/PS4-CleanELF), is started inside the game and stays loaded until it closes.
 
 On PS5, payloads installed with [Payload Manager](https://github.com/itsPLK/ps5-payload-manager) are found too, in `/data/pldmgr/payloads/repo` and `/data/pldmgr/payloads/local`. They are searched after every folder above. A payload is known by its file name, so a file in an earlier folder wins over a Payload Manager copy with the same name. Loading one at startup in nexHEN is separate from Payload Manager's own autoload; turn on only one of them for each payload, or it starts twice.
 
@@ -161,9 +165,10 @@ Whole numbers from 0 to 255; `background.a` is the background opacity from 0 to 
 | --- | --- | --- |
 | `menu` | Debug Menu: `0` Off, `1` Mini Menu, `2` Full Menu | `2` |
 | `warned` | `1` once the Debug Settings warning has been shown | `0` |
-| `inject_shellui` | Not in the toolbox: load nexHEN into ShellUI; `false` leaves ShellUI stock | `true` |
-| `log_regmgr` | Not in the toolbox, PS5 only: log registry reads to the kernel log | `false` |
-| `dump_rnps` | Not in the toolbox, PS5 only: dump the home screen bundles for download over FTP | `false` |
+| `inject_shellui` | Load into ShellUI: `false` leaves ShellUI stock from the next load, without the toolbox | `true` |
+| `load_latest` | Not in the toolbox: boot a newer downloaded update (`latest.elf`) instead of the build you send; `false` boots the build you send | `true` |
+| `log_regmgr` | Log Registry Reads, PS5 only: log registry reads to the kernel log; turned off each time nexHEN loads | `false` |
+| `dump_rnps` | Dump System UI Bundles, PS5 only: dump the system UI bundles to `/data/nexHEN/dumps/` for download over FTP; turned off each time nexHEN loads | `false` |
 
 ### [general.home_screen]
 

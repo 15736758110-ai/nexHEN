@@ -313,7 +313,7 @@ static void set_overlay_bits(unsigned mask, unsigned bits) {
   for (const ShellUISetting &setting : shellui_settings)
     if ((setting.bit & mask) &&
         config_enabled(setting.key) != ((bits & setting.bit) != 0))
-      ipc_send(SET_SETTING, {setting.key});
+      ipc_send(SET_SETTING, {setting.key, (bits & setting.bit) != 0});
 }
 
 static unsigned list_choice(const std::string &value) {
@@ -399,7 +399,9 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
       if (row.ident != id)
         continue;
 
-      ipc_send(INSTALL_PKG, {row.full_path});
+      if (package_failed(row.full_path))
+        ipc_send(INSTALL_PKG, {row.full_path});
+
       break;
     }
   } else if (id.starts_with("id_config_services_")) {
@@ -419,12 +421,12 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     int32_t source = (int32_t)number_setting(SHELLUI_NUMBER_CHEAT_SOURCE);
 
     if (!ipc_send(ACTION, {(int32_t)ACTION_CHEAT_DOWNLOAD, source}))
-      notify("The cheat download could not start");
+      notify("金手指下载无法启动");
   } else if (id == "id_dl_all_cheats") {
     int32_t source = (int32_t)number_setting(SHELLUI_NUMBER_CHEAT_SOURCE);
 
     if (!ipc_send(ACTION, {(int32_t)ACTION_CHEAT_DOWNLOAD_ALL, source}))
-      notify("The cheat download could not start");
+      notify("金手指下载无法启动");
   } else if (id == "id_clear_pkg_queue") {
     ipc_send(ACTION, {(int32_t)ACTION_PKG_QUEUE_REMOVE});
     queue_page_refresh(element, "pkg_queue");
@@ -435,10 +437,10 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     int32_t index = atoi(id.c_str() + strlen(kCheatPrefix));
 
     if (!ipc_send(ACTION, {(int32_t)ACTION_CHEAT_TOGGLE, index}))
-      notify("That cheat could not be applied");
+      notify("这个金手指无法应用");
   } else if (id == "id_close_app") {
     if (!ipc_send(EXIT_APP, {}))
-      notify("There is no running app to close");
+      notify("没有正在运行的应用可关闭");
   } else if (id == "id_restart_shellui") {
     ipc_send(ACTION, {(int32_t)ACTION_RESTART_SHELLUI});
   } else if (id == "id_restart_daemon") {
@@ -449,10 +451,10 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     int stock = config_integer("fan.stock", 0);
 
     if (stock < FAN_TARGET_MIN || stock > FAN_TARGET_MAX) {
-      notify("The stock fan target is not known yet");
+      notify("出厂风扇目标温度还未知");
     } else {
       ipc_send(SET_SETTING, {"fan.target", (int32_t)stock});
-      notify("Fan target reset to %d C", stock);
+      notify("风扇目标已重置为 %d ℃", stock);
     }
   } else if (int number = number_setting_index(id); number >= 0) {
     save_number_setting(number, list_choice(value));
@@ -468,7 +470,10 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
       set_overlay_bits(list->mask, list->bits(list_choice(value)));
   } else if (id == "id_config_overlay_colors") {
   } else if (id.starts_with("id_config_overlay_")) {
-    ipc_send(SET_SETTING, {overlay_config_key(id)});
+    if (value == "0" || value == "1")
+      ipc_send(SET_SETTING, {overlay_config_key(id), value == "1"});
+    else
+      ipc_send(SET_SETTING, {overlay_config_key(id)});
   } else if (id == "id_config_home_screen_dev_panel") {
     ipc_send(SET_SETTING, {"home_screen.dev_panel"});
   } else if (id == "id_config_disc_close_player") {
@@ -477,6 +482,16 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     ipc_send(SET_SETTING, {"disc.eject"});
   } else if (id == "id_config_mounts_external") {
     ipc_send(SET_SETTING, {"mounts.external"});
+  } else if (id == "id_config_debug_inject_shellui") {
+    ipc_send(SET_SETTING, {"debug.inject_shellui"});
+#ifdef __PROSPERO__
+  } else if (id == "id_config_debug_dump_rnps") {
+    ipc_send(SET_SETTING, {"debug.dump_rnps"});
+    dump_rnps_bundles = config_enabled("debug.dump_rnps");
+  } else if (id == "id_config_debug_log_regmgr") {
+    ipc_send(SET_SETTING, {"debug.log_regmgr"});
+    log_regmgr_keys = config_enabled("debug.log_regmgr");
+#endif
   } else if (id == "id_config_home_screen_show_title_ids") {
     ipc_send(SET_SETTING, {"home_screen.show_title_ids"});
 
@@ -508,7 +523,10 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
             if (!entry.auto_load) {
               ipc_send(ACTION, {(int32_t)ACTION_LAUNCH_PAYLOAD, entry.file,
                                 entry.full_path});
-              queue_page_refresh(element, "payload_list");
+              queue_page_refresh(
+                  element, entry.full_path.starts_with(PAYLOAD_MANAGER_DIR)
+                               ? "manager_payloads"
+                               : "payload_list");
             } else {
               bool on = payload_auto(entry.file);
 
@@ -519,7 +537,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
               int pid = app_pid();
 
               if (pid <= 0) {
-                notify("Please launch an application first!");
+                notify("请先启动一个应用！");
                 return OnPress_orig(Instance, element, e);
               }
 
@@ -529,7 +547,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
               const plugin_binding *binding = plugin_for(bindings, entry.file);
 
               if (enable && !plugin_allows(binding, running)) {
-                notify("%s is only for %s", entry.file.c_str(),
+                notify("%s 仅适用于 %s", entry.file.c_str(),
                        plugin_titles(binding).c_str());
                 return OnPress_orig(Instance, element, e);
               }
@@ -623,6 +641,14 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     enabled = config_enabled("home_screen.dev_panel");
   else if (id == "id_config_mounts_external")
     enabled = config_enabled("mounts.external");
+  else if (id == "id_config_debug_inject_shellui")
+    enabled = config_enabled("debug.inject_shellui");
+#ifdef __PROSPERO__
+  else if (id == "id_config_debug_dump_rnps")
+    enabled = config_enabled("debug.dump_rnps");
+  else if (id == "id_config_debug_log_regmgr")
+    enabled = config_enabled("debug.log_regmgr");
+#endif
   else if (id == "id_config_disc_close_player")
     enabled = config_enabled("disc.close_player");
   else if (id == "id_config_disc_eject")

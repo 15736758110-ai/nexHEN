@@ -263,6 +263,52 @@ bool find_once(std::string_view text, std::string_view needle, size_t *at) {
   return true;
 }
 
+bool shape_at(std::string_view text, size_t at, std::string_view shape,
+              size_t *end) {
+  for (char c : shape) {
+    if (c == '@') {
+      size_t len = ident_len(text, at);
+
+      if (!len)
+        return false;
+
+      at += len;
+    } else if (at >= text.size() || text[at++] != c) {
+      return false;
+    }
+  }
+
+  *end = at;
+  return true;
+}
+
+bool find_shape(std::string_view text, std::string_view shape, size_t *at,
+                size_t *end) {
+  std::string_view lead = shape.substr(0, shape.find('@'));
+  bool found = false;
+
+  for (size_t from = 0;;) {
+    size_t hit = text.find(lead, from);
+
+    if (hit == std::string_view::npos)
+      return found;
+
+    from = hit + 1;
+
+    size_t stop = 0;
+
+    if (!shape_at(text, hit, shape, &stop))
+      continue;
+
+    if (found)
+      return false;
+
+    *at = hit;
+    *end = stop;
+    found = true;
+  }
+}
+
 std::string slice(const BufferView &view, size_t at, size_t len) {
   return std::string((const char *)view.data + at, len);
 }
@@ -555,15 +601,16 @@ bool build_toolbox_table(SourceModule *table, int host) {
   std::string &text = table->text;
   size_t keys = 0;
   size_t tail = 0;
+  size_t tail_end = 0;
+  size_t unused = 0;
 
-  if (!find_once(text, "{var n=Object.keys(e);if(Object.getOwnPropertySymbols)",
-                 &keys) ||
-      !find_once(text, "Object.getOwnPropertyDescriptor(n,t))}))}return e}",
-                 &tail))
+  if (!find_shape(text,
+                  "{var @=Object.keys(e);if(Object.getOwnPropertySymbols)",
+                  &keys, &unused) ||
+      !find_shape(text, "Object.getOwnPropertyDescriptor(@,t))}))}return e}",
+                  &tail, &tail_end))
     return false;
 
-  constexpr std::string_view kMergeTail =
-      "Object.getOwnPropertyDescriptor(n,t))}))}return e}";
   constexpr std::string_view kMergeArgs = "(e){for(var t=1;";
 
   size_t start = text.rfind("function ", keys);
@@ -578,7 +625,7 @@ bool build_toolbox_table(SourceModule *table, int host) {
   if (merge.empty())
     return false;
 
-  text.replace(start, tail + kMergeTail.size() - start,
+  text.replace(start, tail_end - start,
                "function " + merge +
                    "(){return Object.assign.apply(0,arguments)}");
 
@@ -626,20 +673,24 @@ bool build_toolbox_table(SourceModule *table, int host) {
     }
   }
 
-  constexpr std::string_view kOrder =
-      "(e,t,n){var i=function(t,n){return e.indexOf(t.id)-e.indexOf(n.id)}";
+  size_t end = 0;
 
-  if (!find_once(text, kOrder, &at))
+  if (!find_shape(text,
+                  "(e,t,@){var @=function(t,@){return "
+                  "e.indexOf(t.id)-e.indexOf(@.id)}",
+                  &at, &end))
     return false;
 
-  text.insert(at + 8, "e.indexOf(\"" QUICK_MENU_ID
+  at = text.find('{', at);
+  text.insert(at + 1, "e.indexOf(\"" QUICK_MENU_ID
                       "\")<0&&(e=e.slice(),e.splice(" +
                           std::to_string(quick_menu_slot()) +
                           ",0,\"" QUICK_MENU_ID "\"));");
 
-  constexpr std::string_view kSave = "{var t=e.controls,n=e.customControls,";
-
-  if (!find_once(text, kSave, &at))
+  if (!find_shape(text,
+                  "{var t=e.controls,@=e.customControls,@=e."
+                  "preCustomizedControls,",
+                  &at, &end))
     return false;
 
   text.insert(at + 1,

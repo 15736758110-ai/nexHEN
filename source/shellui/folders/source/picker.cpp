@@ -43,11 +43,11 @@ static std::string folder_games(const std::vector<std::string> &titles) {
 
 std::string folder_pick_xml() {
   XMLDocument doc;
-  XMLElement *list = begin_settings_doc(doc, "id_folder_pick", "Add to Folder");
+  XMLElement *list = begin_settings_doc(doc, "id_folder_pick", "加入文件夹");
   std::vector<FolderSummary> folders = folder_list();
 
   add_row(doc, list, "button", std::string(kFolderPickPrefix) + "new",
-          "Add to New Folder", "", "folder_add");
+          "加入新文件夹", "", "folder_add");
 
   bool any = false;
 
@@ -55,7 +55,7 @@ std::string folder_pick_xml() {
     any = any || folder_matches_pick(folder);
 
   if (any)
-    add_label(doc, list, "id_folder_existing", "Add to Existing Folder");
+    add_label(doc, list, "id_folder_existing", "加入已有文件夹");
 
   for (size_t i = 0; i < folders.size(); i++) {
     if (!folder_matches_pick(folders[i]))
@@ -95,11 +95,11 @@ std::string folder_sort_xml() {
   FolderDraftView draft = folder_draft();
   XMLElement *list =
       begin_settings_doc(doc, kFolderSortPage,
-                         draft.edit ? "Edit Folder" : "Add to Existing Folder");
+                         draft.edit ? "编辑文件夹" : "加入已有文件夹");
 
   if (!draft.active) {
     add_label(doc, list, "id_folder_draft_none",
-              "Choose the game again with Add to Folder in its Options menu.");
+              "请在游戏的选项菜单里用「加入文件夹」重新选一次这个游戏。");
     return print_settings_doc(doc);
   }
 

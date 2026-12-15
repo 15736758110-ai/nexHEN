@@ -63,6 +63,18 @@ int64_t uptime_ms();
 
 #include <unistd.h>
 
+void *resolve_sdk_export(int handle, const char *name, const char *required_by);
+
+template <typename T>
+bool resolve_sdk_function(int handle, const char *name, T &function,
+                          const char *required_by = nullptr) {
+  void *address = resolve_sdk_export(handle, name, required_by);
+  if (!address)
+    return false;
+  function = reinterpret_cast<T>(address);
+  return true;
+}
+
 template <typename Done>
 inline bool wait_for(int timeout_ms, int step_ms, Done done,
                      int *waited = nullptr) {

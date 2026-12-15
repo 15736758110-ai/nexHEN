@@ -23,6 +23,18 @@ along with this program; see the file COPYING. If not, see
 #include <stdint.h>
 #include <sys/types.h>
 
+#define SCE_HTTP_VERSION_1_1 2
+#define SCE_HTTP_METHOD_GET 0
+#define SCE_HTTP_METHOD_HEAD 2
+#define SCE_HTTP_MAX_REDIRECTS 5
+#define SCE_HTTP_TIMEOUT_RESOLVE (10u * 1000u * 1000u)
+#define SCE_HTTP_TIMEOUT_CONNECT (30u * 1000u * 1000u)
+#define SCE_HTTP_TIMEOUT_IO (60u * 1000u * 1000u)
+#define SCE_NET_POOL_SIZE (128 * 1024)
+#define SCE_SSL_POOL_SIZE (512 * 1024)
+#define SCE_HTTP_POOL_SIZE (512 * 1024)
+#define SCE_HTTP_HEADER_MAX (64 * 1024)
+
 #define SCE_APP_INSTALL_PLAYGO_SCENARIO_ID_SIZE 3
 #define SCE_APP_INSTALL_CONTENT_ID_SIZE 0x30
 #define SCE_APP_INSTALL_LANGUAGE_SIZE 8
@@ -136,8 +148,6 @@ struct SceAppInstallStatusInstalled {
   bool is_copy_only;
 };
 
-// PS4 ABI from flatz's bgft.h.
-
 struct BgftParam {
   int user_id, entitlement_type;
   const char *id, *url, *extra_url, *name, *icon, *sku;
@@ -235,6 +245,73 @@ struct lnc_app_param {
 extern "C" {
 #endif
 
+#ifdef __PROSPERO__
+int sceAppInstUtilInitialize(void);
+int sceAppInstUtilInstallByPackage(
+    struct SceAppInstallMetaInfo *, struct SceAppInstallPkgInfo *,
+    struct SceAppInstallPlayGoInfo *);
+int sceAppInstUtilGetInstallStatus(
+    const char *, struct SceAppInstallStatusInstalled *);
+int sceAppInstUtilPauseInstall(const char *);
+int sceAppInstUtilResumeInstall(const char *);
+int sceAppInstUtilCancelInstall(const char *);
+#endif
+
+struct SceSslData {
+  char *ptr;
+  size_t size;
+};
+typedef int (*sceNetInitFn)(void);
+typedef int (*sceNetPoolCreateFn)(const char *, int, int);
+typedef int (*sceSslInitFn)(size_t);
+typedef int (*sceHttpInitFn)(int, int, size_t);
+typedef int (*sceHttpCreateTemplateFn)(int, const char *, int, int);
+typedef int (*sceHttpDeleteTemplateFn)(int);
+typedef int (*sceHttpCreateConnectionWithURLFn)(int, const char *, int);
+typedef int (*sceHttpDeleteConnectionFn)(int);
+typedef int (*sceHttpCreateRequestWithURLFn)(int, int, const char *, uint64_t);
+typedef int (*sceHttpDeleteRequestFn)(int);
+typedef int (*sceHttpSendRequestFn)(int, const void *, size_t);
+typedef int (*sceHttpGetStatusCodeFn)(int, int *);
+typedef int (*sceHttpReadDataFn)(int, void *, size_t);
+typedef int (*sceHttpGetAllResponseHeadersFn)(int, char **, size_t *);
+typedef int (*sceHttpParseResponseHeaderFn)(const char *, size_t, const char *,
+                                            const char **, size_t *);
+typedef int (*sceHttpSetAutoRedirectFn)(int, int);
+typedef int (*sceHttpsSetSslCallbackFn)(int, void *, void *);
+typedef int (*sceHttpSetResponseHeaderMaxSizeFn)(int, size_t);
+typedef int (*sceHttpSetResolveTimeOutFn)(int, uint32_t);
+typedef int (*sceHttpSetConnectTimeOutFn)(int, uint32_t);
+typedef int (*sceHttpSetSendTimeOutFn)(int, uint32_t);
+typedef int (*sceHttpSetRecvTimeOutFn)(int, uint32_t);
+typedef int (*sceHttpsLoadCertFn)(int, int, const struct SceSslData **, const struct SceSslData *,
+                   const struct SceSslData *);
+
+#ifdef __ORBIS__
+typedef int (*sceBgftServiceInitFn)(struct BgftHeap *);
+typedef int (*sceBgftServiceTermFn)(void);
+typedef int (*sceBgftServiceIntDownloadRegisterTaskByStorageExFn)(struct BgftParamEx *, int *);
+typedef int (*sceBgftServiceIntDebugDownloadRegisterPkgFn)(struct BgftParam *, int *);
+typedef int (*sceBgftServiceDownloadStartTaskFn)(int);
+typedef int (*sceBgftServiceDownloadGetProgressFn)(int, struct BgftProgress *);
+typedef int (*sceBgftServiceDownloadPauseTaskFn)(int);
+typedef int (*sceBgftServiceDownloadResumeTaskFn)(int);
+typedef int (*sceBgftServiceDownloadStopTaskFn)(int);
+typedef int (*sceBgftServiceIntDownloadUnregisterTaskFn)(int);
+typedef int (*sceBgftServiceDownloadFindTaskByContentIdFn)(const char *, int, int *);
+#endif
+
+#ifdef __PROSPERO__
+typedef int (*sceRemoteplayInitializeFn)(void *, size_t);
+typedef int (*sceRemoteplayGeneratePinCodeFn)(uint32_t *);
+typedef int (*sceRemoteplayConfirmDeviceRegistFn)(int *, int *);
+typedef int (*sceRemoteplayNotifyPinCodeErrorFn)(int);
+typedef int (*sceRegMgrSetIntFn)(int, int);
+typedef int (*sceRegMgrGetBinFn)(int, void *, size_t);
+typedef int (*sceRegMgrGetStrFn)(int, char *, size_t);
+typedef int (*sceUserServiceGetUserNameFn)(int, char *, size_t);
+#endif
+
 int unmount(const char *path, int flags);
 
 int sceKernelLoadStartModule(const char *name, size_t argc, const void *argv,
@@ -275,6 +352,14 @@ int sceKernelGetHwSerialNumber(char *out);
 int sceKernelGetHwModelName(char *out);
 int sceSystemServiceParamGetString(int id, char *value, size_t size);
 
+struct SceSystemServiceDisplaySafeAreaInfo {
+  float ratio;
+  uint8_t reserved[128];
+};
+
+__attribute__((weak)) int sceSystemServiceGetDisplaySafeAreaInfo(
+    SceSystemServiceDisplaySafeAreaInfo *info);
+
 __attribute__((weak)) int get_page_table_stats(int vm, int type, int *total,
                                                int *free);
 
@@ -287,8 +372,8 @@ int sceSystemServiceGetAppIdOfBigApp(void);
 int sceSystemServiceGetAppIdOfRunningBigApp(void);
 int sceSystemServiceGetAppTitleId(int app_id, char *title_id);
 
-int sceLncUtilKillApp(uint32_t app_id);
-int sceLncUtilGetAppId(const char *title_id);
+__attribute__((weak)) int sceLncUtilKillApp(uint32_t app_id);
+__attribute__((weak)) int sceLncUtilGetAppId(const char *title_id);
 int sceLncUtilLaunchApp(const char *title_id, const char *argv[],
                         struct lnc_app_param *param);
 
@@ -301,6 +386,7 @@ int sceKernelGetAppInfo(pid_t pid, struct app_info *info);
 
 #ifdef __ORBIS__
 int sceKernelSendNotificationRequest(int, nexhen_notification *, size_t, int);
+int sceKernelGetSystemSwVersion(struct OrbisKernelSwVersion *sw);
 #endif
 
 #ifdef __PROSPERO__

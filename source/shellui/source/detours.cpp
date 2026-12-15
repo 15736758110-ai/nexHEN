@@ -172,8 +172,12 @@ bool detour_mono_methods() {
 
   if (!detour_mono_method(AppSystem_img, appsystem_namespace, boot_helper,
                           boot_method, 3, bootHelper_orig,
-                          (void *)&boot_helper_detour))
-    return false;
+                          (void *)&boot_helper_detour) &&
+      !detour_mono_method(AppSystem_img, appsystem_namespace, boot_helper,
+                          boot_method, 2, bootHelperOld_orig,
+                          (void *)&boot_helper_old_detour))
+    hen_log(WARN, "[Mono] BootHelper.Boot is unavailable; toolbox and folder "
+                  "links fall back to the system");
 
   detour_mono_method(AppSystem_img, appsystem_namespace, "PowerManager",
                      "Terminate", 0, PowerTerminate_orig,

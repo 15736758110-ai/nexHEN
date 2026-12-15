@@ -100,6 +100,7 @@ bool set_plugin_auto(const std::string &filename, const std::string &title,
 void init_plugins_ini();
 
 bool is_elf_header(const uint8_t *data, size_t size = 4);
+bool is_self_header(const uint8_t *data, size_t size);
 bool read_payload(const char *path, std::vector<uint8_t> &data);
 bool relay_elf(const uint8_t *data, size_t size);
 struct release_tag {
@@ -124,7 +125,7 @@ std::vector<std::string> sort_payloads(std::vector<std::string> names);
 
 pid_t spawn_payload(const char *name, const uint8_t *data, size_t size);
 bool is_legacy_elf(const uint8_t *data, size_t size);
-bool start_elfldr(bool restart = false);
+bool start_elfldr(bool restart = false, bool respawn_daemon = false);
 bool relay_bin(const uint8_t *data, size_t size);
 void *map_executable(size_t size);
 

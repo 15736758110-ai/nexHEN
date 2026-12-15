@@ -28,10 +28,7 @@ along with this program; see the file COPYING. If not, see
     } catch (e) {}
   }
 
-  if (typeof g.HermesInternal === "undefined") {
-    say("capture not needed, the engine is not Hermes");
-    return;
-  }
+  var hermes = typeof g.HermesInternal !== "undefined";
 
   if (g.__nexhenRequire || g.__nexhenCapturing) {
     say("capture skipped, " +
@@ -43,6 +40,7 @@ along with this program; see the file COPYING. If not, see
   var original = proto && proto.call;
   var limit = 4000;
   var calls = 0;
+  var uncached = "";
 
   if (typeof original !== "function") {
     say("capture impossible, Function.prototype.call is " + typeof original);
@@ -61,21 +59,31 @@ along with this program; see the file COPYING. If not, see
   function hook() {
     calls++;
 
+    if (!hermes && typeof g.__haul_application !== "undefined") {
+      release("not needed, the bundle is haul,");
+      return original.apply(this, arguments);
+    }
+
     if (arguments.length === 4) {
       var module = arguments[1];
       var exports = arguments[2];
       var require = arguments[3];
 
       if (typeof require === "function" && module &&
-          typeof module === "object" && module.exports === exports &&
-          require.c && require.m) {
-        g.__nexhenRequire = require;
-        release("captured");
+          typeof module === "object" && module.exports === exports) {
+        if (require.c && require.m) {
+          g.__nexhenRequire = require;
+          release("captured");
+        } else if (!uncached) {
+          uncached = "require without " + (require.c ? "" : "c") +
+                     (require.c || require.m ? "" : " and ") +
+                     (require.m ? "" : "m") + " seen, ";
+        }
       }
     }
 
     if (calls >= limit && g.__nexhenCapturing)
-      release("gave up");
+      release((uncached || "") + "gave up");
 
     return original.apply(this, arguments);
   }
@@ -87,7 +95,8 @@ along with this program; see the file COPYING. If not, see
     g.__nexhenCapturing = false;
     say("could not replace Function.prototype.call");
   } else {
-    say("capture armed, console " + typeof g.console + ", logging hook " +
+    say("capture armed on " + (hermes ? "Hermes" : "a non-Hermes engine") +
+        ", console " + typeof g.console + ", logging hook " +
         typeof g.nativeLoggingHook);
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);

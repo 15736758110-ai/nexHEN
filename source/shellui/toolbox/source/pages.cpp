@@ -581,12 +581,28 @@ void sync_footer_hints() {
   static std::string shown;
   const std::string page = current_page_id(manager.get());
 
+  static unsigned packages_seen;
+  static auto next_package_scan = std::chrono::steady_clock::now();
+  if (page == "id_pkg_installer" || page.starts_with(kPackagePagePrefix)) {
+    const unsigned generation = package_catalogue_generation();
+    if (packages_seen != generation) {
+      packages_seen = generation;
+      refresh_page_rows(manager.get());
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (shown == page && now >= next_package_scan)
+      request_storage_refresh();
+    if (shown != page || now >= next_package_scan)
+      next_package_scan = now + std::chrono::seconds(5);
+  }
+
   if (page != shown) {
     shown = page;
 
     if (page == "id_pkg_installer" || page == "id_payload_list" ||
-        page == "id_auto_payloads" || page == "id_plugins" ||
-        !page.rfind(kPackagePagePrefix, 0) || !page.rfind(kPluginAutoPage, 0)) {
+        page == "id_manager_payloads" || page == "id_auto_payloads" ||
+        page == "id_plugins" || !page.rfind(kPackagePagePrefix, 0) ||
+        !page.rfind(kPluginAutoPage, 0)) {
       request_storage_refresh();
       refresh_countdown = 90;
     }
@@ -611,14 +627,14 @@ void sync_footer_hints() {
   const bool tabs = cheats && cheat_tab_count() > 1;
 
   set_scene_hint(scene.get(), "Square",
-                 queue_target(id).empty() ? nullptr : "Remove");
+                 queue_target(id).empty() ? nullptr : "删除");
   set_scene_hint(scene.get(), "L1",
-                 tabs     ? "Previous File"
-                 : wanted ? "Move Up"
+                 tabs     ? "上一个文件"
+                 : wanted ? "上移"
                           : nullptr);
   set_scene_hint(scene.get(), "R1",
-                 tabs     ? "Next File"
-                 : wanted ? "Move Down"
+                 tabs     ? "下一个文件"
+                 : wanted ? "下移"
                           : nullptr);
 }
 
@@ -832,6 +848,9 @@ static bool page_resource_for(const std::string &page, const char **file,
   if (page == "payload_list") {
     *file = "payload_list.xml";
     *root = "id_payload_list";
+  } else if (page == "manager_payloads") {
+    *file = "manager_payloads.xml";
+    *root = "id_manager_payloads";
   } else if (page == "auto_payloads") {
     *file = "auto_payloads.xml";
     *root = "id_auto_payloads";
@@ -962,6 +981,8 @@ static bool parse_page_rows(const std::string &xml, std::vector<PageRow> &rows,
 static bool generate_page_xml(const std::string &page, std::string &xml) {
   if (page == "payload_list")
     generate_payloads_xml(xml, false);
+  else if (page == "manager_payloads")
+    generate_manager_payloads_xml(xml);
   else if (page == "auto_payloads")
     generate_payloads_xml(xml, true);
   else if (page == "plugins")

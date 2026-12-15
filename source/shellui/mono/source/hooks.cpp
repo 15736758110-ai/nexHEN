@@ -230,12 +230,27 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
     hen_log(WARN, "[Home] SystemAreaPluginBase.setOfflinePanel unavailable; "
                   "the top bar keeps its sign-in message");
 
-  if (!add_feature(get_dll_image("Sce.Vsh.Accessor.Db.dll"),
-                   "Sce.Vsh.Accessor.Db", "AppBrowseItemAccessor",
+  MonoImage *accessor_img = get_dll_image("Sce.Vsh.Accessor.Db.dll");
+
+  if (!add_feature(accessor_img, "Sce.Vsh.Accessor.Db", "AppBrowseItemAccessor",
                    "BuildWhereClause", 1, (void *)&home_where_detour,
-                   &home_where_hook))
+                   &home_where_hook) &&
+      !add_feature(accessor_img, "Sce.Vsh.Accessor.Db", "AppBrowseItemAccessor",
+                   "BuildWhereClause", 0, (void *)&home_where_old_detour,
+                   &home_where_old_hook)) {
     hen_log(WARN, "[Home] AppBrowseItemAccessor.BuildWhereClause unavailable; "
                   "the home row keeps its PSN tiles");
+
+    for (int argc = 0; argc <= 4; ++argc) {
+      std::string where;
+
+      if (find_method_in_image(accessor_img, "BuildWhereClause", argc, &where))
+        hen_log(INFO,
+                "[Home] Sce.Vsh.Accessor.Db.dll has %s with %d "
+                "argument(s)",
+                where.c_str(), argc);
+    }
+  }
 
   if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
                    "SystemAreaPluginPSPlus", "Create", 0,

@@ -80,16 +80,13 @@ struct AuthGuard {
   }
 };
 
-static int (*sceAppInstUtilInitialize_f)() = nullptr;
-static int (*sceAppInstUtilInstallByPackage_f)(
-    SceAppInstallMetaInfo *, SceAppInstallPkgInfo *,
-    SceAppInstallPlayGoInfo *) = nullptr;
-static int (*sceAppInstUtilGetInstallStatus_f)(
-    const char *, SceAppInstallStatusInstalled *) = nullptr;
+static decltype(&sceAppInstUtilInitialize) sceAppInstUtilInitialize_f = nullptr;
+static decltype(&sceAppInstUtilInstallByPackage) sceAppInstUtilInstallByPackage_f = nullptr;
+static decltype(&sceAppInstUtilGetInstallStatus) sceAppInstUtilGetInstallStatus_f = nullptr;
 
-static int (*sceAppInstUtilPauseInstall_f)(const char *) = nullptr;
-static int (*sceAppInstUtilResumeInstall_f)(const char *) = nullptr;
-static int (*sceAppInstUtilCancelInstall_f)(const char *) = nullptr;
+static decltype(&sceAppInstUtilPauseInstall) sceAppInstUtilPauseInstall_f = nullptr;
+static decltype(&sceAppInstUtilResumeInstall) sceAppInstUtilResumeInstall_f = nullptr;
+static decltype(&sceAppInstUtilCancelInstall) sceAppInstUtilCancelInstall_f = nullptr;
 
 static bool is_conflict_error(uint32_t code) {
   return code == 0x80990088 || code == 0x80990015;
@@ -357,7 +354,7 @@ bool run_install(int id, const std::string &target, const std::string &label) {
 
       hen_log(INFO, "[PKG] %s: %s", label.c_str(), m);
       set_state(id, QState::Error, m);
-      notify("Incomplete package: %s", label.c_str());
+      notify("安装包不完整：%s", label.c_str());
 
       return false;
     }
@@ -366,14 +363,16 @@ bool run_install(int id, const std::string &target, const std::string &label) {
   std::string content_id;
   bool finished = false;
 
-  int irc = appinst_install(target, label, content_id);
+  int irc = appinst_install(
+      remote_target(target) ? package_url(target) : target, label,
+      content_id);
 
   if (irc) {
     set_state(id, QState::Error,
               is_conflict_error((uint32_t)irc)
                   ? "Conflicts with installed title"
                   : "Install failed to start");
-    notify("Install failed: %s (0x%08X)", label.c_str(), (uint32_t)irc);
+    notify("安装失败：%s（0x%08X）", label.c_str(), (uint32_t)irc);
     return false;
   }
 
@@ -383,6 +382,7 @@ bool run_install(int id, const std::string &target, const std::string &label) {
 
   bool preexisting = false;
   bool engaged = false;
+  bool left_playable = false;
   bool first_poll = true;
   double first_pct = 0;
   int idle_polls = 0;
@@ -394,14 +394,22 @@ bool run_install(int id, const std::string &target, const std::string &label) {
     item_requests(id, &want_cancel, &want_pause);
 
     if (want_cancel) {
+      int rc = -1;
+
       if (sceAppInstUtilCancelInstall_f) {
         AuthGuard auth;
 
-        sceAppInstUtilCancelInstall_f(content_id.c_str());
+        rc = sceAppInstUtilCancelInstall_f(content_id.c_str());
       }
 
       remove_item(id);
-      hen_log(INFO, "[PKG] Cancelled %s", label.c_str());
+
+      if (rc)
+        hen_log(WARN, "[PKG] Could not cancel %s on the console: 0x%08X",
+                label.c_str(), (uint32_t)rc);
+      else
+        hen_log(INFO, "[PKG] Cancelled %s", label.c_str());
+
       break;
     }
 
@@ -437,24 +445,15 @@ bool run_install(int id, const std::string &target, const std::string &label) {
 
     int ret = appinst_status(content_id, status, &pct, &err, &conflict_code);
 
-    if (!is_conflict_error(conflict_code))
-      conflict_code = 0;
 
     if (ret) {
-      if (engaged && (last_status == "promoting" || last_status == "playable" ||
-                      last_pct >= 99.0)) {
-        set_state(id, QState::Done);
-        finished = true;
-        break;
-      }
-
       if (++misses >= 15) {
         hen_log(ERROR, "[PKG] Lost status for %s after %s (%.1f%%): 0x%08X",
                 label.c_str(),
                 last_status.empty() ? "no status" : last_status.c_str(),
                 last_pct, ret);
         set_state(id, QState::Error, "Lost track of install");
-        notify("Install failed: %s (0x%08X)", label.c_str(), (uint32_t)ret);
+        notify("安装失败：%s（0x%08X）", label.c_str(), (uint32_t)ret);
         break;
       }
 
@@ -465,12 +464,12 @@ bool run_install(int id, const std::string &target, const std::string &label) {
     misses = 0;
 
     if (!err.empty()) {
-      if (conflict_code)
+      if (is_conflict_error(conflict_code))
         hen_log(WARN, "[PKG] Conflict 0x%08X for %s (title %s)", conflict_code,
                 label.c_str(), content_title_id(content_id).c_str());
 
       set_state(id, QState::Error, err);
-      notify("Install failed: %s (0x%08X)", label.c_str(), conflict_code);
+      notify("安装失败：%s：%s", label.c_str(), err.c_str());
       break;
     }
 
@@ -501,28 +500,25 @@ bool run_install(int id, const std::string &target, const std::string &label) {
         break;
       }
 
-      std::string want = content_title_id(content_id);
-
-      hen_log(FAIL,
-              "[PKG] %s never started (status '%s', stuck at %.1f%%) - the "
-              "console has no %s to update",
-              label.c_str(), status.c_str(), first_pct, want.c_str());
-
-      set_state(id, QState::Error,
-                want.empty() ? "Install never started"
-                             : want + " is not installed");
-      notify("Needs %s installed to apply %s", want.c_str(), label.c_str());
+      hen_log(WARN, "[PKG] No install progress for %s (status '%s', %.1f%%)",
+              label.c_str(), status.c_str(), first_pct);
+      set_state(id, QState::Error, "No install progress reported");
+      notify("No install progress reported for %s", label.c_str());
       break;
     }
 
     if (engaged)
       idle_polls = 0;
 
+    if (status != "playable")
+      left_playable = true;
+
     last_pct = pct;
     last_status = status;
     set_pct(id, pct);
 
-    if (status == "playable" && (engaged || !preexisting)) {
+    if (status == "playable" &&
+        (!preexisting || (engaged && (left_playable || pct >= 99.99)))) {
       set_state(id, QState::Done);
       finished = true;
       break;
@@ -538,24 +534,24 @@ bool run_install(int id, const std::string &target, const std::string &label) {
 
 #ifdef __ORBIS__
 
+constexpr uint32_t bgft_task_duplicate = 0x80990015;
 constexpr uint32_t bgft_task_missing = 0x80990019;
 constexpr uint32_t bgft_task_queued = 0x80990086;
-constexpr int bgft_sub_types = 5;
 constexpr int missing_polls = 3;
 
 static struct Backend {
-  int (*init)(BgftHeap *) = nullptr;
-  int (*term)() = nullptr;
-  int (*local)(BgftParamEx *, int *) = nullptr;
-  int (*remote)(BgftParam *, int *) = nullptr;
-  int (*start)(int) = nullptr;
-  int (*progress)(int, BgftProgress *) = nullptr;
+  sceBgftServiceInitFn init = nullptr;
+  sceBgftServiceTermFn term = nullptr;
+  sceBgftServiceIntDownloadRegisterTaskByStorageExFn local = nullptr;
+  sceBgftServiceIntDebugDownloadRegisterPkgFn remote = nullptr;
+  sceBgftServiceDownloadStartTaskFn start = nullptr;
+  sceBgftServiceDownloadGetProgressFn progress = nullptr;
 
-  int (*pause)(int) = nullptr;
-  int (*resume)(int) = nullptr;
-  int (*stop)(int) = nullptr;
-  int (*unregister)(int) = nullptr;
-  int (*find)(const char *, int, int *) = nullptr;
+  sceBgftServiceDownloadPauseTaskFn pause = nullptr;
+  sceBgftServiceDownloadResumeTaskFn resume = nullptr;
+  sceBgftServiceDownloadStopTaskFn stop = nullptr;
+  sceBgftServiceIntDownloadUnregisterTaskFn unregister = nullptr;
+  sceBgftServiceDownloadFindTaskByContentIdFn find = nullptr;
   bool ready = false;
   BgftHeap memory{MAP_FAILED, 1024 * 1024};
 } backend;
@@ -567,8 +563,11 @@ static std::string error_text(const char *operation, int code) {
 
   std::string result(out);
 
-  if ((uint32_t)code == 0x80990088 || (uint32_t)code == 0x80990015)
-    result = "Conflicts with installed title";
+  if ((uint32_t)code == 0x80990088)
+    result += " (conflicts with installed title)";
+
+  if ((uint32_t)code == bgft_task_duplicate)
+    result += " (duplicate download task)";
 
   if ((uint32_t)code == bgft_task_queued)
     result += " (already in the system download queue)";
@@ -633,7 +632,7 @@ static bool init_backend(std::string &error) {
            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 
   if (backend.memory.heap == MAP_FAILED) {
-    error = "Cannot allocate BGFT heap";
+    error = "无法分配 BGFT 堆";
     return false;
   }
 
@@ -655,65 +654,70 @@ static bool init_backend(std::string &error) {
                    "cancel");
   resolve_optional(handle, "sceBgftServiceIntDownloadUnregisterTask",
                    backend.unregister, "unregister");
-  resolve_optional(handle, "sceBgftServiceDownloadFindTaskByContentId",
-                   backend.find, "find task");
+  resolve_optional(handle, "sceBgftServiceDownloadFindTaskByContentId", backend.find,
+                   "find task");
   backend.ready = true;
 
   return true;
 }
 
-static bool clear_queued_task(const std::string &content) {
-  if (content.empty() || !backend.find || !backend.unregister)
+static_assert(sizeof(BgftParam) == 104 && sizeof(BgftParamEx) == 112);
+static_assert(sizeof(BgftProgress) == 64);
+
+static bool update_slot(const std::string &content, uint32_t &slot,
+                        std::string &error) {
+  static int module = -1;
+  static bool initialized = false;
+  if (module < 0)
+    module = sceKernelLoadStartModule("/system/common/lib/libSceAppInstUtil.sprx",
+                                      0, nullptr, 0, 0, 0);
+  if (module < 0) {
+    error = error_text("Load update slot service", module);
     return false;
-
-  bool cleared = false;
-
-  for (int sub_type = 0; sub_type < bgft_sub_types; sub_type++) {
-    int task = -1;
-    const int rc = backend.find(content.c_str(), sub_type, &task);
-
-    if (rc || task < 0)
-      continue;
-
-    if (backend.stop)
-      backend.stop(task);
-
-    const int removed = backend.unregister(task);
-
-    hen_log(removed ? WARN : INFO,
-            "[PKG] Stale task %d for %s (sub type %d) %s", task,
-            content.c_str(), sub_type,
-            removed ? "could not be removed" : "removed from system Downloads");
-
-    cleared |= removed == 0;
   }
 
-  if (!cleared)
-    hen_log(INFO, "[PKG] No stale task found for %s", content.c_str());
+  int (*init)() = nullptr;
+  int (*get_slot)(const char *, unsigned *) = nullptr;
+  if (!resolve(module, "sceAppInstUtilGetPrimaryAppSlot", get_slot, error))
+    return false;
+  if (!initialized) {
+    if (!resolve(module, "sceAppInstUtilInitialize", init, error))
+      return false;
+    int rc = init();
+    if (rc) {
+      error = error_text("Initialize update slot service", rc);
+      return false;
+    }
+    initialized = true;
+  }
 
-  return cleared;
+  std::string title = content.substr(7, 9);
+  int rc = get_slot(title.c_str(), &slot);
+  if (rc)
+    error = error_text("Get primary application slot for update", rc);
+  return rc == 0;
 }
 
-static bool local_info(std::string &path, uint64_t &size, std::string &content,
+static bool local_info(std::string &path, uint64_t &size, std::string &content, int &subtype, bool &patch,
                        std::string &error) {
   char canonical[PATH_MAX];
 
   if (!realpath(path.c_str(), canonical)) {
-    error = "Package path: " + std::string(strerror(errno));
+    error = "安装包路径：" + std::string(strerror(errno));
     return false;
   }
 
   path = canonical;
 
   if (!valid_target(path)) {
-    error = "Invalid package path";
+    error = "安装包路径无效";
     return false;
   }
 
   int fd = open(path.c_str(), O_RDONLY);
 
   if (fd < 0) {
-    error = "Open package: " + std::string(strerror(errno));
+    error = "打开安装包：" + std::string(strerror(errno));
     return false;
   }
 
@@ -730,14 +734,13 @@ static bool local_info(std::string &path, uint64_t &size, std::string &content,
   for (unsigned i = 0x430; i < 0x438; ++i)
     declared = (declared << 8) | header[i];
 
-  // flatz/ps4_remote_pkg_installer/pkg.h
   if (!ok ||
       memcmp(header,
              "\x7f"
              "CNT",
              4) ||
       declared != (uint64_t)st.st_size) {
-    error = "Invalid or incomplete PS4 PKG (header/file size mismatch)";
+    error = "PS4 PKG 无效或不完整（包头与文件大小不符）";
     return false;
   }
 
@@ -745,10 +748,19 @@ static bool local_info(std::string &path, uint64_t &size, std::string &content,
 
   for (unsigned char c : content)
     if (!(isalnum(c) || c == '-' || c == '_')) {
-      error = "Invalid package content ID";
+      error = "安装包 Content ID 无效";
       return false;
     }
 
+  if (path.compare(0, 6, "/data/") == 0)
+    path = "/user" + path;
+
+  uint32_t flags = 0;
+  for (unsigned i = 0x78; i < 0x7c; ++i)
+    flags = (flags << 8) | header[i];
+  patch = !memcmp(header + 0x74, "\x00\x00\x00\x1e", 4) ||
+          (!memcmp(header + 0x74, "\x00\x00\x00\x1a", 4) &&
+           (flags & (0x00100000u | 0x40000000u)));
   size = declared;
 
   return true;
@@ -762,23 +774,24 @@ bool run_install(int id, const std::string &target, const std::string &label) {
       if (backend.stop)
         backend.stop(owned);
 
-      if (backend.unregister)
-        backend.unregister(owned);
-
-      hen_log(INFO, "[PKG] Removed task %d from system Downloads", owned);
+      if (backend.unregister && backend.unregister(owned) == 0)
+        hen_log(INFO, "[PKG] Removed task %d from system Downloads", owned);
     }
 
     hen_log(INFO, "[PKG] %s: %s", label.c_str(), message.c_str());
     set_state(id, QState::Error, message);
-    notify("Install failed: %s", label.c_str());
+    notify("安装失败：%s", label.c_str());
 
     return false;
   };
 
-  std::string path = target, content, error;
+  std::string path = remote_target(target) ? package_url(target) : target,
+              content, error;
   uint64_t size = 0;
 
-  if (!remote_target(target) && !local_info(path, size, content, error))
+  int subtype = -1;
+  bool patch = false;
+  if (!remote_target(target) && !local_info(path, size, content, subtype, patch, error))
     return fail(error);
 
   if (!init_backend(error))
@@ -803,27 +816,47 @@ bool run_install(int id, const std::string &target, const std::string &label) {
     name = "Package";
 
   BgftParamEx params{};
+  if (patch && !update_slot(content, params.slot, error))
+    return fail(error);
 
-  params.param = {user, 5,   content.c_str(), path.c_str(), "", name.c_str(),
+  params.param = {user, 5,   "", path.c_str(), "", name.c_str(),
                   "",   "",  0x10000,         "0",          "", "",
                   "",   size};
 
   int task = -1;
 
-  auto register_task = [&]() {
-    task = -1;
+  rc = remote_target(target) ? backend.remote(&params.param, &task)
+                             : backend.local(&params, &task);
 
-    return remote_target(target) ? backend.remote(&params.param, &task)
-                                 : backend.local(&params, &task);
-  };
+  if (((uint32_t)rc == bgft_task_queued || (uint32_t)rc == bgft_task_duplicate) && subtype >= 0 && backend.find &&
+      backend.unregister) {
+    int existing = -1;
+    BgftProgress progress{};
+    if (!backend.find(content.c_str(), subtype, &existing) && existing >= 0 &&
+        !backend.progress(existing, &progress) && progress.error) {
+      int current = -1;
+      BgftProgress latest{};
+      if (!backend.find(content.c_str(), subtype, &current) && current == existing &&
+          !backend.progress(current, &latest) && latest.error == progress.error) {
+        int cleanup = backend.unregister(current);
+        if (cleanup)
+          return fail(error_text("Release failed duplicate task", cleanup));
+        hen_log(INFO, "[PKG] Released failed task %d for %s (error 0x%08x)",
+                current, content.c_str(), (unsigned)latest.error);
+        task = -1;
+        rc = backend.local(&params, &task);
+      }
+    }
+  }
 
-  rc = register_task();
-
-  if ((uint32_t)rc == bgft_task_queued && clear_queued_task(content))
-    rc = register_task();
-
-  if (rc || task < 0)
+  if (rc)
     return fail(error_text("Register package", rc));
+  if (task < 0)
+    return fail("BGFT registered package without a valid task ID");
+
+  if (!remote_target(target))
+    hen_log(INFO, "[PKG] Registered local task %d: %s (%llu bytes, user %d)",
+            task, path.c_str(), (unsigned long long)size, user);
 
   owned = task;
   rc = backend.start(task);
@@ -841,14 +874,18 @@ bool run_install(int id, const std::string &target, const std::string &label) {
     item_requests(id, &want_cancel, &want_pause);
 
     if (want_cancel) {
-      if (backend.stop)
-        backend.stop(task);
-
-      if (backend.unregister)
-        backend.unregister(task);
+      int stopped = backend.stop ? backend.stop(task) : -1;
+      int removed = backend.unregister ? backend.unregister(task) : -1;
 
       remove_item(id);
-      hen_log(INFO, "[PKG] Cancelled %s", label.c_str());
+
+      if (stopped || removed)
+        hen_log(WARN,
+                "[PKG] Cancelling %s: stop 0x%08x, remove from Downloads "
+                "0x%08x",
+                label.c_str(), (unsigned)stopped, (unsigned)removed);
+      else
+        hen_log(INFO, "[PKG] Cancelled %s", label.c_str());
 
       return false;
     }
@@ -875,11 +912,10 @@ bool run_install(int id, const std::string &target, const std::string &label) {
     rc = backend.progress(task, &p);
 
     if (rc) {
-      if ((uint32_t)rc == bgft_task_missing && ++missing >= missing_polls) {
-        remove_item(id);
-        hen_log(INFO, "[PKG] %s was cancelled in system Downloads; removed",
-                label.c_str());
-        return false;
+      missing = (uint32_t)rc == bgft_task_missing ? missing + 1 : 0;
+      if (missing >= missing_polls) {
+        owned = -1;
+        return fail(error_text("Task disappeared from system Downloads", rc));
       }
 
       if (++misses >= 15) {
@@ -891,8 +927,17 @@ bool run_install(int id, const std::string &target, const std::string &label) {
       continue;
     }
 
-    if (p.error)
+    if (p.error) {
+      hen_log(ERROR,
+              "[PKG] Task %d failed: code=0x%08x bits=0x%x "
+              "bytes=%llu/%llu total=%llu/%llu item=%u/%u prepare=%d copy=%d",
+              task, (unsigned)p.error, p.bits,
+              (unsigned long long)p.transferred, (unsigned long long)p.length,
+              (unsigned long long)p.transferred_total,
+              (unsigned long long)p.length_total, p.index, p.count,
+              p.preparing, p.copying);
       return fail(error_text("Install error", p.error));
+    }
 
     misses = missing = 0;
 

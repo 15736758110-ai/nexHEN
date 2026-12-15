@@ -164,27 +164,45 @@ along with this program; see the file COPYING. If not, see
     return out;
   };
 
+  function haulNames() {
+    var names = ["__haul_application"];
+
+    try {
+      var keys = Object.getOwnPropertyNames(g);
+
+      for (var i = 0; i < keys.length; i++)
+        if (keys[i].indexOf("__haul_") === 0 && names.indexOf(keys[i]) < 0)
+          names.push(keys[i]);
+    } catch (e) {}
+
+    return names;
+  }
+
   function seedHaul() {
-    var haul = g.__haul_application;
+    var names = haulNames();
 
-    if (!haul || typeof haul.l !== "function")
-      return null;
+    for (var n = 0; n < names.length; n++) {
+      var haul = g[names[n]];
 
-    var load = haul.l;
-    var found = null;
+      if (!haul || typeof haul.l !== "function")
+        continue;
 
-    for (var s = 0; s < 5 && !found; s++) {
-      try {
-        load(s, function (module, exports, require) {
-          found = require;
-        });
-      } catch (e) {}
+      var load = haul.l;
+      var found = null;
+
+      for (var s = 0; s < 5 && !found; s++) {
+        try {
+          load(s, function (module, exports, require) {
+            found = require;
+          });
+        } catch (e) {}
+      }
+
+      if (found && found.c)
+        return {kind: "haul", haul: haul, require: found, cache: found.c};
     }
 
-    if (!found || !found.c)
-      return null;
-
-    return {kind: "haul", haul: haul, require: found, cache: found.c};
+    return null;
   }
 
   NX.access = function () {
@@ -208,7 +226,8 @@ along with this program; see the file COPYING. If not, see
                (g.__nexhenCapture || "not run") + ", engine " +
                (typeof g.HermesInternal === "undefined" ? "not Hermes" : "Hermes") +
                ", captured require " + typeof captured + ", haul " +
-               typeof g.__haul_application + ", base_dll " + typeof g.base_dll;
+               typeof g.__haul_application + " (" + haulNames().join(",") +
+               "), base_dll " + typeof g.base_dll;
 
     if (access.kind) {
       var ids = NX.names(access.cache);

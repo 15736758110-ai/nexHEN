@@ -35,7 +35,7 @@ static constexpr const char *psn_icons[] = {
     "SystemAreaIconParty", "SystemAreaIconCommunity"};
 
 static constexpr const char *psn_titles[] = {"NPXS20979", "NPXS20108",
-                                             "NPXS20105"};
+                                             "NPXS20105", "NPXS20120"};
 
 static uint32_t saved_icons[16];
 
@@ -222,13 +222,9 @@ static void reload_home_rows() {
       call_method(list, "ReloadItemSource", 0, nullptr);
 }
 
-unsigned home_where_hook;
+unsigned home_where_hook, home_where_old_hook;
 
-MonoString *home_where_detour(MonoObject *accessor, MonoObject *binds) {
-  MonoHookScope active;
-  MonoString *clause = original<MonoString *(*)(MonoObject *, MonoObject *)>(
-      home_where_hook)(accessor, binds);
-
+static MonoString *hide_psn_titles(MonoString *clause) {
   if (!clause || !(shellui_options() & SHELLUI_OPTION_HIDE_PSN))
     return clause;
 
@@ -242,8 +238,24 @@ MonoString *home_where_detour(MonoObject *accessor, MonoObject *binds) {
   for (const char *title : psn_titles)
     text += std::string(title == psn_titles[0] ? "'" : ", '") + title + "'";
 
-  text += ")) ";
+  text += ")) and not (titleId like 'NPXS%' and (titleName like '%PS Plus%' "
+          "or titleName like '%PlayStation%Plus%')) ";
   return mono_string_new(Root_Domain, text.c_str());
+}
+
+MonoString *home_where_detour(MonoObject *accessor, MonoObject *binds) {
+  MonoHookScope active;
+
+  return hide_psn_titles(
+      original<MonoString *(*)(MonoObject *, MonoObject *)>(home_where_hook)(
+          accessor, binds));
+}
+
+MonoString *home_where_old_detour(MonoObject *accessor) {
+  MonoHookScope active;
+
+  return hide_psn_titles(
+      original<MonoString *(*)(MonoObject *)>(home_where_old_hook)(accessor));
 }
 
 unsigned offline_panel_hook;
@@ -534,10 +546,11 @@ void update_psn_tiles(bool hide) {
   reload_home_rows();
 
   psn_applied = hide;
-  hen_log(INFO,
-          "[Home] %s PSN items: home tiles, %u function area icon(s), "
-          "sign-in banner",
-          hide ? "Hid" : "Restored", icons);
+  if (hide)
+    hen_log(INFO, "[Home] Enabled PSN filtering; hid %u function area icon(s)",
+            icons);
+  else
+    hen_log(INFO, "[Home] Disabled PSN filtering");
 }
 
 #endif

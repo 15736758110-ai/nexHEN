@@ -135,14 +135,14 @@ void unjail_app(pid_t override_pid, bool announce) {
     hen_log(WARN, "[Jail] No foreground application process found");
 
     if (announce)
-      notify("No foreground application found to unjail");
+      notify("未找到可解除限制的前台程序");
 
     return;
   }
 
   if (saved_jail_creds.count(app.process_id)) {
     if (announce)
-      notify("[%s] Already unjailed (PID %d)", app.tid.c_str(), app.process_id);
+      notify("[%s] 已处于解除限制状态（PID %d）", app.tid.c_str(), app.process_id);
 
     return;
   }
@@ -154,7 +154,7 @@ void unjail_app(pid_t override_pid, bool announce) {
             app.process_id);
 
     if (announce)
-      notify("Could not unjail %s (PID %d)", app.tid.c_str(), app.process_id);
+      notify("无法为 %s 解除限制（PID %d）", app.tid.c_str(), app.process_id);
 
     return;
   }
@@ -164,7 +164,7 @@ void unjail_app(pid_t override_pid, bool announce) {
           (int)app.process_id);
 
   if (announce)
-    notify("[%s] Un-jailed (PID %d)", app.tid.c_str(), app.process_id);
+    notify("[%s] 已解除限制（PID %d）", app.tid.c_str(), app.process_id);
 }
 
 void rejail_app(pid_t override_pid, bool announce) {
@@ -176,7 +176,7 @@ void rejail_app(pid_t override_pid, bool announce) {
     hen_log(WARN, "[Jail] No foreground application process found");
 
     if (announce)
-      notify("No foreground application found to rejail");
+      notify("未找到可恢复限制的前台程序");
 
     return;
   }
@@ -187,7 +187,7 @@ void rejail_app(pid_t override_pid, bool announce) {
     hen_log(WARN, "[Jail] PID %d has no saved jail state", app.process_id);
 
     if (announce)
-      notify("[%s] No saved jail state (PID %d)", app.tid.c_str(),
+      notify("[%s] 没有已保存的限制状态（PID %d）", app.tid.c_str(),
              app.process_id);
 
     return;
@@ -200,7 +200,7 @@ void rejail_app(pid_t override_pid, bool announce) {
             app.process_id);
 
     if (announce)
-      notify("Could not restore credentials for PID %d", app.process_id);
+      notify("无法恢复 PID %d 的凭据", app.process_id);
 
     return;
   }
@@ -209,7 +209,7 @@ void rejail_app(pid_t override_pid, bool announce) {
           (int)app.process_id);
 
   if (announce)
-    notify("[%s] Re-jailed (PID %d)", app.tid.c_str(), app.process_id);
+    notify("[%s] 已恢复限制（PID %d）", app.tid.c_str(), app.process_id);
 
   release_creds(old_creds);
   saved_jail_creds.erase(saved);

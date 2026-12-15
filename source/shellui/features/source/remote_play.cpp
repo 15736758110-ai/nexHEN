@@ -57,15 +57,15 @@ constexpr int kPaired = 2;
 constexpr int kConfirmSeconds = 300;
 
 struct RemotePlayApi {
-  int (*initialize)(void *, size_t);
-  int (*pin_code)(uint32_t *);
-  int (*confirm)(int *, int *);
-  int (*pin_error)(int);
-  int (*set_int)(int, int);
-  int (*get_bin)(int, void *, size_t);
-  int (*get_str)(int, char *, size_t);
-  int (*foreground_user)(int *);
-  int (*user_name)(int, char *, size_t);
+  sceRemoteplayInitializeFn initialize;
+  sceRemoteplayGeneratePinCodeFn pin_code;
+  sceRemoteplayConfirmDeviceRegistFn confirm;
+  sceRemoteplayNotifyPinCodeErrorFn pin_error;
+  sceRegMgrSetIntFn set_int;
+  sceRegMgrGetBinFn get_bin;
+  sceRegMgrGetStrFn get_str;
+  decltype(&sceUserServiceGetForegroundUser) foreground_user;
+  sceUserServiceGetUserNameFn user_name;
 };
 
 std::atomic_bool confirming{false};
