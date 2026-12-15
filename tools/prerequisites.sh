@@ -76,11 +76,11 @@ RPCSRV_REPO="${RPCSRV_REPO:-ps-payload-dev/rpcsrv}"
 # *_nxg naming on 2025-12-14; nexHEN still consumes the previous names, so the
 # services are pinned to the revisions that shipped with v1.10.
 ELFLDR_REV="${ELFLDR_REV:-1647765a3721bb6fd2da9ae23380dcac1aca1c0e}"
-FTPSRV_REV="${FTPSRV_REV:-eb249194fbc8}"
-KLOGSRV_REV="${KLOGSRV_REV:-e7c5d38a00e4}"
-WEBSRV_REV="${WEBSRV_REV:-991da07c9370}"
-SHSRV_REV="${SHSRV_REV:-d6e155efefbe}"
-GDBSRV_REV="${GDBSRV_REV:-9ce5879585c2}"
+FTPSRV_REV="${FTPSRV_REV:-eb249194fbc8d720eda461697897accac74ee23e}"
+KLOGSRV_REV="${KLOGSRV_REV:-e7c5d38a00e4bce4bc8cc235b2ceebfb982820d6}"
+WEBSRV_REV="${WEBSRV_REV:-991da07c93707ce68efa09dcbbf1b44abf0a16b9}"
+SHSRV_REV="${SHSRV_REV:-d6e155efefbe9552822193c32403f9d6ca2224a0}"
+GDBSRV_REV="${GDBSRV_REV:-9ce5879585c22da2747915edea4460fefadcc101}"
 KSTUFF_NG_REPO="EchoStretch/kstuff-ng"
 
 HOST_STATE=""
