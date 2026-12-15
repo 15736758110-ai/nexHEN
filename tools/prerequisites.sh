@@ -349,6 +349,17 @@ fetch_hde() {
 fetch_elfldr() {
     fetch_latest elfldr "$ELFLDR_REPO" headers/notify.h "${ELFLDR_DIR-}" || return 1
 
+    if [ -z "${ELFLDR_LOCAL_DIR-}" ] && [ -d "$DEPS/elfldr/.git" ]; then
+        local want="1647765a3721bb6fd2da9ae23380dcac1aca1c0e"
+        if [ "$(git -C "$DEPS/elfldr" rev-parse HEAD 2> /dev/null)" != "$want" ]; then
+            log_progress "Pinning elfldr to ${want:0:12}..."
+            git -C "$DEPS/elfldr" fetch --quiet --depth 1 origin "$want" &&
+                git -C "$DEPS/elfldr" checkout --quiet "$want" ||
+                { log_error "Could not pin elfldr to ${want:0:12}"; return 1; }
+            log_success "elfldr ${want:0:12}"
+        fi
+    fi
+
     if [ -n "${ELFLDR_LOCAL_DIR-}" ]; then
         log_info "Copying the local elfldr from $ELFLDR_LOCAL_DIR"
         (cd "$ELFLDR_LOCAL_DIR" && tar --exclude=.git --exclude=build --exclude=deps --exclude=stress-test -cf - .) |
