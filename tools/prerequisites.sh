@@ -412,7 +412,7 @@ make_service() (
 
     case "$deps_mode" in
         env) make_env=("DEPS_DIR=$DEPS") ;;
-        arg) make_args=("DEPS_DIR=$DEPS") ;;
+        arg) make_args=("DEPS_DIR=$DEPS" "ELFLDR_BIN=$DEPS/elfldr/build/ps4/elfldr-ps4.bin") ;;
     esac
 
     env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL "${make_env[@]}" \
