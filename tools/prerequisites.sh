@@ -72,6 +72,15 @@ GDBSRV_REPO="${GDBSRV_REPO:-ps-payload-dev/gdbsrv}"
 WEBSRV_REPO="${WEBSRV_REPO:-ps-payload-dev/websrv}"
 SHSRV_REPO="${SHSRV_REPO:-ps-payload-dev/shsrv}"
 RPCSRV_REPO="${RPCSRV_REPO:-ps-payload-dev/rpcsrv}"
+# Pinned dependency revisions. Upstream renamed every payload artifact to the
+# *_nxg naming on 2025-12-14; nexHEN still consumes the previous names, so the
+# services are pinned to the revisions that shipped with v1.10.
+ELFLDR_REV="${ELFLDR_REV:-1647765a3721bb6fd2da9ae23380dcac1aca1c0e}"
+FTPSRV_REV="${FTPSRV_REV:-eb249194fbc8}"
+KLOGSRV_REV="${KLOGSRV_REV:-e7c5d38a00e4}"
+WEBSRV_REV="${WEBSRV_REV:-991da07c9370}"
+SHSRV_REV="${SHSRV_REV:-d6e155efefbe}"
+GDBSRV_REV="${GDBSRV_REV:-9ce5879585c2}"
 KSTUFF_NG_REPO="EchoStretch/kstuff-ng"
 
 HOST_STATE=""
@@ -390,7 +399,7 @@ local_revision() {
 }
 
 make_service() (
-    name="$1"; url="$2"; makefile="$3"; goal="$4"; destination="$PWD/$5"; source_dir="$6"; deps_mode="$7"
+    name="$1"; url="$2"; makefile="$3"; goal="$4"; destination="$PWD/$5"; source_dir="$6"; deps_mode="$7"; rev="${8-}"
     temp_dir="$(mktemp -d)" || exit 1
     trap 'rm -rf -- "$temp_dir"' EXIT
 
@@ -405,6 +414,14 @@ make_service() (
     elif ! git clone --quiet --depth 1 "$url" "$temp_dir/source"; then
         log_error "Could not download $url"
         exit 1
+    fi
+
+    if [ -n "$rev" ]; then
+        { git -C "$temp_dir/source" fetch --quiet --depth 1 origin "$rev" &&
+          git -C "$temp_dir/source" checkout --quiet FETCH_HEAD; } || {
+            log_error "Could not check out $name $rev"
+            exit 1
+        }
     fi
 
     make_env=()
@@ -429,11 +446,13 @@ make_service() (
 )
 
 build_service() {
-    local name="$1" repo="$2" makefile="$3" goal="$4" source_dir="${5-}" deps_mode="${6-}"
+    local name="$1" repo="$2" makefile="$3" goal="$4" source_dir="${5-}" deps_mode="${6-}" rev="${7-}"
     local asset="$ASSET_DIR/$name.elf" url="$DEPS_HOST/$repo.git" revision state
 
     if [ -n "$source_dir" ]; then
         revision="local-$(local_revision "$source_dir")"
+    elif [ -n "$rev" ]; then
+        revision="$rev"
     elif remote_head "$url"; then
         revision="$REMOTE_HEAD"
     else
@@ -450,7 +469,7 @@ build_service() {
 
     log_progress "Building $name ${revision:0:12}${source_dir:+ from $source_dir}..."
 
-    if ! make_service "$name" "$url" "$makefile" "$goal" "$asset" "$source_dir" "$deps_mode"; then
+    if ! make_service "$name" "$url" "$makefile" "$goal" "$asset" "$source_dir" "$deps_mode" "$rev"; then
         keep_existing "$asset" "Could not build $name"
         return
     fi
@@ -462,12 +481,12 @@ build_service() {
 build_services() {
     local console="$1"
 
-    build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "build/$console/ftpsrv-$console.elf" &&
-        build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "build/$console/klogsrv-$console.elf" &&
-        build_service websrv "$WEBSRV_REPO" "Makefile.$console" "build/$console/websrv-$console.elf" "" env &&
-        build_service shsrv "$SHSRV_REPO" "Makefile.$console" "build/$console/shsrv-$console.elf" "${SHSRV_LOCAL_DIR-}" env &&
+    build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "build/$console/ftpsrv-$console.elf" "" "" "$FTPSRV_REV" &&
+        build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "build/$console/klogsrv-$console.elf" "" "" "$KLOGSRV_REV" &&
+        build_service websrv "$WEBSRV_REPO" "Makefile.$console" "build/$console/websrv-$console.elf" "" env "$WEBSRV_REV" &&
+        build_service shsrv "$SHSRV_REPO" "Makefile.$console" "build/$console/shsrv-$console.elf" "${SHSRV_LOCAL_DIR-}" env "$SHSRV_REV" &&
         build_service rpcsrv "$RPCSRV_REPO" "Makefile.$console" "build/$console/rpcsrv-$console.elf" &&
-        build_service gdbsrv "$GDBSRV_REPO" "Makefile.$console" "build/$console/gdbsrv-$console.elf"
+        build_service gdbsrv "$GDBSRV_REPO" "Makefile.$console" "build/$console/gdbsrv-$console.elf" "" "" "$GDBSRV_REV"
 }
 
 build_elfldr() {
