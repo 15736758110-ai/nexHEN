@@ -78,11 +78,14 @@ constexpr InfoField info_fields[kInfoCount] = {
 };
 
 // 面板显示用中文，取系统原生文本仍必须用英文原名做前缀匹配
+// PS5 走 status_* 快路径，不需要这套英文前缀表
+#ifdef __ORBIS__
 constexpr const char *info_keys[kInfoCount] = {
     "System Software", "Release Check Mode", "HDD", "TRC Check Notifications",
     "NP Debug", "Operation Mode", "IP Address", "MAC Address",
     "DHCP Host Name", "Serial No", "Model Name", "System Name", NAME_SYM,
 };
+#endif
 
 std::string device_value(size_t kind, const std::string &native);
 
